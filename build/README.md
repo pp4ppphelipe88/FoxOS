@@ -11,11 +11,13 @@ grub-pc-bin grub-efi-amd64-bin mtools dosfstools python3-yaml`.
 2. Dentro do chroot: instala kernel, `packages.txt`, NVIDIA (módulos
    pré-compilados, `packages-nvidia.txt` — sem DKMS, ver abaixo),
    PPA Hyprland (`packages-ppa.txt`), firmware LOQ. Depois verifica
-   os pacotes-chave com `dpkg-query` e os binários com o nome real de
-   cada um — o binário do Hyprland é `Hyprland` (H maiúsculo), e testar
-   `command -v hyprland` falhava mesmo com o pacote instalado (foi o
-   que quebrou o build em 2026-12-06; ver docs/ISO-RELEASES.md,
-   "Falha 2026-12-06 (3)").
+   os pacotes-chave com `dpkg-query` (fonte de verdade) e os binários
+   pelo host (`test -x` no caminho real dentro do chroot) — o binário
+   do Hyprland é `Hyprland` (H maiúsculo). Atenção: nunca verificar
+   binário com `chroot ... command -v ...`: `command` é builtin de
+   shell, não binário, e o chroot falha sempre com exit 127 — foi o
+   que quebrou o build duas vezes em 2026-12-06 (ver
+   docs/ISO-RELEASES.md, "Falha 2026-12-06 (3)" e "(4)").
 3. Copia `desktop/`, `foxctl/` e `installer/` (Calamares) para dentro da imagem
    (`/etc/skel` + `/usr/local/bin` + `/etc/calamares`).
 4. `mksquashfs` do chroot para `filesystem.squashfs`.
