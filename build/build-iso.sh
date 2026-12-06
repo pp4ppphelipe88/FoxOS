@@ -1,21 +1,29 @@
 #!/usr/bin/env bash
-# FoxOS v0.2 — build da ISO live (Ubuntu 24.04 LTS, amd64)
+# FoxOS — build da ISO live (Ubuntu 24.04 LTS, amd64)
 # Uso: sudo ./build/build-iso.sh [--dry-run]
-# Saida: out/foxos-0.1-amd64.iso
+#   Versao: env FOXOS_VERSION (ex.: 0.4.1 ou v0.4.1) ou arquivo VERSION.
+# Saida: out/foxos-<versao>-amd64.iso
+# Requer root (debootstrap/chroot) + rede; demora 20-60 min.
+# No GitHub Actions o build roda via .github/workflows/build-iso.yml.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$ROOT/build/work"
 CHROOT="$ROOT/build/chroot"
-OUT="$ROOT/out/foxos-0.4-amd64.iso"
+VERSION="${FOXOS_VERSION:-$(cat "$ROOT/VERSION" 2>/dev/null || echo 0.4.0)}"
+VERSION="${VERSION#v}"
+OUT="$ROOT/out/foxos-${VERSION}-amd64.iso"
 CODENAME="noble"
 DRY_RUN=0
 [ "${1:-}" = "--dry-run" ] && DRY_RUN=1
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "FALTA: $1 (apt install $1)"; exit 1; }; }
 
-echo "== FoxOS build v0.4 =="
-for t in debootstrap mksquashfs xorriso; do need "$t"; done
+echo "== FoxOS build v$VERSION =="
+# grub-mkrescue (pacote grub-common) gera a ISO bootavel (BIOS + UEFI).
+# O passo 5 antigo usava xorriso com imagens boot/grub/i386-pc/eltorito.img
+# e boot/grub/efi.img que nunca eram criadas — o build falhava ali.
+for t in debootstrap mksquashfs xorriso grub-mkrescue mtools; do need "$t"; done
 [ "$DRY_RUN" = 1 ] && { echo "[dry-run] dependencias OK; nada foi baixado."; exit 0; }
 [ "$(id -u)" = 0 ] || { echo "Rode com sudo."; exit 1; }
 
@@ -72,23 +80,19 @@ echo 'foxos' > "$CHROOT/etc/hostname"
 echo "[4/5] squashfs ..."
 mksquashfs "$CHROOT" "$WORK/filesystem.squashfs" -comp xz -noappend
 
-echo "[5/5] ISO ..."
+echo "[5/5] ISO (grub-mkrescue: BIOS + UEFI) ..."
 mkdir -p "$WORK/iso/live" "$WORK/iso/boot/grub"
 cp "$WORK/filesystem.squashfs" "$WORK/iso/live/filesystem.squashfs"
 cp "$CHROOT"/boot/vmlinuz-* "$WORK/iso/live/vmlinuz"
 cp "$CHROOT"/boot/initrd.img-* "$WORK/iso/live/initrd"
-cat > "$WORK/iso/boot/grub/grub.cfg" <<'GRUB'
+cat > "$WORK/iso/boot/grub/grub.cfg" <<GRUB
 set timeout=5
-menuentry "FoxOS 0.4 Live" {
+menuentry "FoxOS $VERSION Live" {
   linux /live/vmlinuz boot=casper quiet splash ---
   initrd /live/initrd
 }
 GRUB
-xorriso -as mkisofs -r -V "FoxOS-0.4" -o "$OUT" \
-  -J -joliet-long -b boot/grub/i386-pc/eltorito.img -no-emul-boot \
-  -boot-load-size 4 -boot-info-table --grub2-boot-info \
-  -eltorito-alt-boot -e boot/grub/efi.img -no-emul-boot \
-  "$WORK/iso"
+grub-mkrescue -o "$OUT" "$WORK/iso" -- -volid "FoxOS-${VERSION}"
 
 echo "OK: $OUT"
 ls -lh "$OUT"
