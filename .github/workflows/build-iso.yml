@@ -47,7 +47,7 @@ jobs:
     steps:
       - name: Validar formato da tag
         run: |
-          if ! git check-ref-format --tags "$FOXOS_VERSION"; then
+          if ! git check-ref-format "refs/tags/$FOXOS_VERSION"; then
             echo "ERRO: Tag '$FOXOS_VERSION' invalida para o Git (evite espacos ou caracteres especiais)."
             exit 1
           fi
