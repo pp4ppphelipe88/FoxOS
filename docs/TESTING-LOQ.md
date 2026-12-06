@@ -69,8 +69,40 @@ executar o teste de verdade e anote o resultado.
 - [ ] `SUPER+SHIFT+M` restaura a janela minimizada
 - [ ] Abrir/fechar janela, trocar de workspace, Mission Control (`SUPER+↑`)
 
+## LOQ Ryzen (15AHP9) — v0.4
+
+- [ ] `hardware/lenovo-loq/detect-loq.sh` mostra "AMD+NVIDIA" (ou "AMD só") e `amdgpu` carregado
+- [ ] `foxctl status` mostra Radeon 780M + `amd_pstate`; `foxctl gpu status` mostra o modo
+- [ ] `foxctl run --gpu glxgears` usa a NVIDIA (se houver dGPU) — conferir com `nvidia-smi`
+- [ ] Sem dGPU: `foxctl gpu hybrid` recusa com erro claro (prime-select não se aplica)
+- [ ] Tela 144/165 Hz disponível no Hyprland (`hyprctl monitors`)
+- [ ] Wi-Fi 6, touchpad, suspend/resume e HDMI (mesmos testes acima)
+
+## Temas (v0.4)
+
+- [ ] `foxctl theme light` — Hyprland claro, Waybar clara, papel de parede claro, Store/Centro de Controle claros
+- [ ] `foxctl theme dark` — volta tudo ao escuro; a escolha persiste após reiniciar a sessão
+- [ ] Centro de Controle → Aparência troca o tema pelos botões
+
+## Benchmarks (v0.4)
+
+- [ ] `fox-bench boot` — anotar tempo (3 vezes, mediana)
+- [ ] `fox-bench battery --minutes 10` em uso leve — anotar dreno e condições (brilho, perfil, Wi-Fi)
+- [ ] `fox-bench fps <jogo>` — anotar jogo, resolução, detalhes, perfil de GPU e FPS médio/mediana/mín 1%
+
+## Genie com deformação (v0.4, experimental)
+
+- [ ] `desktop/hyprland/hyprglass/install-hyprglass.sh` numa VM com Hyprland 0.56 — anotar se compilou e carregou
+- [ ] `SUPER+M` deforma a janela até o ícone do dock (genie real) e `SUPER+SHIFT+M` restaura
+
+## Curva de ventoinha (v0.4, experimental — só se o dono aceitar o risco)
+
+- [ ] `foxctl fan curve status` sem módulo de terceiros: recusa com explicação
+- [ ] Com LenovoLOQLinux instalado no 15IAX9E: `foxctl fan curve set` só com `FOXOS_FAN_EXPERIMENTAL=1 --experimental`
+
 ## Resultados
 
 | Data | Testador | Hardware | Resultado / observações |
 |---|---|---|---|
 | _—_ | _—_ | LOQ 15IAX9E | _nenhum teste executado ainda_ |
+| _—_ | _—_ | LOQ 15AHP9 (Ryzen) | _nenhum teste executado ainda_ |
