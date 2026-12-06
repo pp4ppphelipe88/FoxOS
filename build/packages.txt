@@ -1,4 +1,4 @@
-# FoxOS v0.2 — pacotes da ISO (Ubuntu 24.04 noble)
+# FoxOS v0.4 — pacotes da ISO (Ubuntu 24.04 noble)
 # Kernel / boot
 linux-image-generic
 linux-headers-generic
@@ -37,3 +37,6 @@ power-profiles-daemon
 flatpak
 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
 timeshift btrfs-progs
+# Temas + benchmarks (v0.4)
+hyprpaper
+mangohud glmark2 mesa-utils
