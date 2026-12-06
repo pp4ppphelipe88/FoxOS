@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # foxctl — CLI de gerenciamento do FoxOS / Lenovo LOQ
 # Uso: foxctl <comando> [args] [--dry-run]
-#   status | gpu [hybrid|integrated|nvidia|status] | fan [auto|quiet|balanced|performance|status|probe]
+#   status | gpu [hybrid|integrated|nvidia|status] | fan [auto|quiet|balanced|performance|status|probe|curve ...]
 #   run [--gpu|--igpu] <comando...> | power [balanced|performance|powersave|status]
 #   brightness [0-100|status] | battery | drivers | update | doctor
-#   store <args...> | control-center | ota <args...>
+#   theme [light|dark|status] | store <args...> | control-center | ota <args...>
+# v0.4: theme claro/escuro (ver docs/THEMES.md); gpu/status entendem
+# plataforma AMD (LOQ Ryzen, ver hardware/lenovo-loq/ryzen.md); fan curve
+# e EXPERIMENTAL e protegido (ver docs/FAN.md) — nunca escreve no EC.
 # v0.3: store/control-center/ota delegam para foxstore, fox-control-center
 # e fox-ota (ver docs/STORE.md, docs/CONTROL-CENTER.md, docs/OTA.md).
 # v0.2: fan status/probe leem RPM/temperaturas reais via hwmon quando algum
@@ -22,7 +25,7 @@ need_root() { [ "$(id -u)" = 0 ] || [ "$DRY_RUN" = 1 ] || die "precisa de root/s
 cmd="${1:-help}"
 case "$cmd" in
 help|--help|-h)
-  sed -n '2,11p' "$0"; echo; echo "Comandos: status gpu fan run power brightness battery drivers update doctor store control-center ota";;
+  sed -n '2,13p' "$0"; echo; echo "Comandos: status gpu fan run power brightness battery drivers update doctor theme store control-center ota";;
 store)
   shift
   if command -v foxstore >/dev/null; then exec foxstore "$@";
@@ -37,9 +40,65 @@ ota)
   if command -v fox-ota >/dev/null; then exec fox-ota "$@";
   elif [ -x "$(dirname "$0")/../ota/fox-ota" ]; then exec "$(dirname "$0")/../ota/fox-ota" "$@";
   else die "fox-ota nao instalado (make install-ota)"; fi;;
+theme)
+  mode="${2:-status}"
+  THEME_DIR="$HOME/.config/foxos"
+  REPO_DIR="$(cd "$(dirname "$0")/.." 2>/dev/null && pwd || echo /usr/share/foxos)"
+  case "$mode" in
+    status)
+      cur="dark"
+      [ -f "$THEME_DIR/theme" ] && cur="$(cat "$THEME_DIR/theme")"
+      echo "Tema atual: $cur"
+      echo "Arquivos: $THEME_DIR/theme.conf (Hyprland), Waybar style.css, hyprpaper.conf"
+      ;;
+    light|dark)
+      mkdir -p "$THEME_DIR" "$HOME/.config/hypr" "$HOME/.config/waybar"
+      echo "$mode" > "$THEME_DIR/theme"
+      # Hyprland: copia o template do tema (repo ou instalado em /usr/share/foxos)
+      for base in "$REPO_DIR" /usr/share/foxos; do
+        if [ -f "$base/desktop/themes/theme-$mode.conf" ]; then
+          cp "$base/desktop/themes/theme-$mode.conf" "$THEME_DIR/theme.conf"
+          if [ -f "$base/desktop/waybar/style${mode:+.css}" ] && [ "$mode" = light ]; then
+            cp "$base/desktop/waybar/style-light.css" "$HOME/.config/waybar/style.css"
+          elif [ -f "$base/desktop/waybar/style.css" ] && [ "$mode" = dark ]; then
+            cp "$base/desktop/waybar/style.css" "$HOME/.config/waybar/style.css"
+          fi
+          for wdir in "$base/desktop/wallpapers" "$base/wallpapers"; do
+            if [ -f "$wdir/fox-$mode.svg" ]; then
+              cat > "$HOME/.config/hypr/hyprpaper.conf" <<EOF
+preload = $wdir/fox-$mode.svg
+wallpaper = , $wdir/fox-$mode.svg
+EOF
+              break
+            fi
+          done
+          break
+        fi
+      done
+      [ -f "$THEME_DIR/theme.conf" ] || die "theme: template theme-$mode.conf nao encontrado (rode dentro do repo FoxOS ou make install-theme)"
+      # Apps GTK (Store, Centro de Controle) seguem o color-scheme do GNOME
+      if command -v gsettings >/dev/null; then
+        gsettings set org.gnome.desktop.interface color-scheme "prefer-$mode" 2>/dev/null || true
+        if [ "$mode" = dark ]; then gsettings set org.gnome.desktop.interface gtk-theme "Adwaita-dark" 2>/dev/null || true;
+        else gsettings set org.gnome.desktop.interface gtk-theme "Adwaita" 2>/dev/null || true; fi
+      fi
+      # Aplica sem reiniciar a sessao (quando possivel)
+      command -v hyprctl >/dev/null && hyprctl reload 2>/dev/null || true
+      if command -v hyprpaper >/dev/null; then pkill hyprpaper 2>/dev/null || true; (hyprpaper >/dev/null 2>&1 &) fi
+      if command -v waybar >/dev/null; then pkill waybar 2>/dev/null || true; (waybar >/dev/null 2>&1 &); fi
+      echo "Tema aplicado: $mode (persistido em $THEME_DIR/theme)"
+      ;;
+    *) die "theme: use light|dark|status";;
+  esac;;
 status)
   echo "== FoxOS / LOQ =="
   grep -m1 'Model' /proc/cpuinfo 2>/dev/null || true
+  if grep -qi 'AuthenticAMD' /proc/cpuinfo 2>/dev/null; then
+    echo "Plataforma: AMD (LOQ Ryzen — ver hardware/lenovo-loq/ryzen.md)"
+    lspci -nn 2>/dev/null | grep -i -E 'vga.*amd|3d.*amd' || echo "  iGPU AMD: nao listada no lspci"
+    echo "  amd_pstate: $(grep -m1 . /sys/devices/system/cpu/cpufreq/policy0/scaling_driver 2>/dev/null || echo 'nao detectado')"
+    lsmod 2>/dev/null | grep -q '^amdgpu' && echo "  amdgpu: carregado" || echo "  amdgpu: nao carregado"
+  fi
   if command -v nvidia-smi >/dev/null; then
     nvidia-smi --query-gpu=name,temperature.gpu,power.draw --format=csv,noheader 2>/dev/null || echo "GPU NVIDIA: driver presente, sem leitura"
   else
@@ -54,8 +113,18 @@ gpu)
     status)
       echo "Modo atual (prime-select): $(prime-select query 2>/dev/null || echo 'prime-select nao instalado')"
       lspci -nn 2>/dev/null | grep -i -E 'vga|3d' || echo "lspci indisponivel"
+      if grep -qi 'AuthenticAMD' /proc/cpuinfo 2>/dev/null; then
+        if lspci -nn 2>/dev/null | grep -qi nvidia; then
+          echo "Plataforma AMD+NVIDIA (LOQ Ryzen com dGPU): prime-select vale para a NVIDIA; a iGPU AMD usa amdgpu (ver hardware/lenovo-loq/ryzen.md)."
+        else
+          echo "Plataforma AMD sem dGPU NVIDIA: prime-select NAO se aplica — so a Radeon integrada (amdgpu). 'foxctl gpu hybrid|integrated|nvidia' nao faz nada aqui."
+        fi
+      fi
       ;;
     hybrid|integrated|nvidia)
+      if grep -qi 'AuthenticAMD' /proc/cpuinfo 2>/dev/null && ! lspci -nn 2>/dev/null | grep -qi nvidia; then
+        die "gpu: sem dGPU NVIDIA neste LOQ Ryzen — prime-select nao se aplica (so Radeon integrada). Ver hardware/lenovo-loq/ryzen.md"
+      fi
       need_root gpu
       command -v prime-select >/dev/null || die "prime-select nao instalado (Ubuntu + nvidia-prime). Rode: foxctl drivers"
       echo "Trocando GPU para $mode (BIOS LOQ: sem dGPU-only — hibrido/integrado via software)..."
@@ -123,7 +192,64 @@ fan)
         die "power-profiles-daemon nao instalado"
       fi
       ;;
-    *) die "fan: use auto|quiet|balanced|performance|status|probe";;
+    curve)
+      # Curva de ventoinha manual — EXPERIMENTAL, protegido, ver docs/FAN.md.
+      # O FoxOS NAO escreve em registros EC e nao inventa curvas. Este
+      # subcomando so opera quando um modulo de terceiros (LenovoLegionLinux
+      # ou fork LOQ 15IAX9) ja expoe a curva via sysfs — e so com
+      # FOXOS_FAN_EXPERIMENTAL=1 + --experimental, apos ler o aviso.
+      sub="${3:-status}"
+      # Procura atributo de curva exposto por modulo de terceiros.
+      curve_attr=""
+      for d in /sys/bus/platform/devices/VPC2004:00 /sys/devices/platform/legion-laptop; do
+        [ -d "$d" ] || continue
+        for a in fan_curve fan_curve_custom fan1_curve; do
+          [ -e "$d/$a" ] && curve_attr="$d/$a" && break 2
+        done
+      done
+      case "$sub" in
+        status)
+          if [ -n "$curve_attr" ]; then
+            echo "Curva de ventoinha (via modulo de terceiros): $curve_attr"
+            cat "$curve_attr" 2>/dev/null || echo "(nao foi possivel ler)"
+          else
+            echo "Sem curva de ventoinha: nenhum modulo de terceiros expoe fan_curve via sysfs."
+            echo "No kernel padrao do FoxOS nao existe curva manual (ver docs/FAN.md)."
+            echo "Caminhos experimentais: LenovoLegionLinux (PR #525, curva EC3 pendente)"
+            echo "ou LenovoLOQLinux (só LOQ 15IAX9 83GS, escreve no EC — risco de brick)."
+          fi
+          ;;
+        set)
+          file="${4:-}"
+          [ -n "$file" ] && [ -f "$file" ] || die "fan curve set: informe um arquivo de curva (foxctl fan curve set <arquivo> --experimental)"
+          [ "${5:-}" = "--experimental" ] && [ "${FOXOS_FAN_EXPERIMENTAL:-0}" = 1 ] || {
+            echo "PERIGO: escrever curva de ventoinha mexe no controle termico do EC." >&2
+            echo "So faca isso se voce leu docs/FAN.md e entende o risco (travamento/thermal runaway)." >&2
+            echo "Para prosseguir: FOXOS_FAN_EXPERIMENTAL=1 foxctl fan curve set <arquivo> --experimental" >&2
+            exit 1
+          }
+          [ -n "$curve_attr" ] || die "fan curve set: nenhum atributo fan_curve exposto (modulo de terceiros nao instalado)"
+          # Valida formato: 10 linhas "temp_c pwm_0_255" (formato do LenovoLOQLinux)
+          python3 - "$file" <<'PY' || exit 1
+import sys
+lines = [l.split() for l in open(sys.argv[1]) if l.strip() and not l.startswith("#")]
+assert len(lines) == 10, f"curva precisa de 10 pontos, tem {len(lines)}"
+prev = -1
+for temp, pwm in lines:
+    t, p = int(temp), int(pwm)
+    assert 0 <= t <= 120 and 0 <= p <= 255, f"ponto invalido: {t} {p}"
+    assert t > prev, "temperaturas precisam ser crescentes"
+    prev = t
+PY
+          need_root "fan curve set"
+          echo "Escrevendo curva em $curve_attr (modulo de terceiros)..."
+          run sudo tee "$curve_attr" < "$file" >/dev/null
+          echo "Curva aplicada (via modulo de terceiros). Monitore com: foxctl fan status"
+          ;;
+        *) die "fan curve: use status|set <arquivo> --experimental";;
+      esac
+      ;;
+    *) die "fan: use auto|quiet|balanced|performance|status|probe|curve";;
   esac;;
 run)
   mode="${2:-}"
@@ -172,6 +298,15 @@ doctor)
   for t in foxstore fox-ota flatpak timeshift; do
     command -v "$t" >/dev/null && echo "OK   $t (fase 3)" || echo "FALTA $t (fase 3)"
   done
+  for t in fox-bench mangohud hyprpaper; do
+    command -v "$t" >/dev/null && echo "OK   $t (fase 4)" || echo "FALTA $t (fase 4)"
+  done
+  if grep -qi 'AuthenticAMD' /proc/cpuinfo 2>/dev/null; then
+    lsmod 2>/dev/null | grep -q '^amdgpu' && echo "OK   amdgpu (LOQ Ryzen)" || echo "FALTA amdgpu (LOQ Ryzen)"
+    grep -qi amd_pstate /sys/devices/system/cpu/cpufreq/policy0/scaling_driver 2>/dev/null && echo "OK   amd_pstate" || echo "AVISO amd_pstate nao detectado (ver hardware/lenovo-loq/ryzen.md)"
+    lspci -nn 2>/dev/null | grep -qi nvidia && echo "OK   dGPU NVIDIA presente (LOQ Ryzen + NVIDIA)" || echo "INFO sem dGPU NVIDIA (LOQ Ryzen so com Radeon)"
+  fi
+  [ -f "$HOME/.config/foxos/theme" ] && echo "OK   tema: $(cat "$HOME/.config/foxos/theme") (fase 4)" || echo "INFO tema nao definido ainda (padrao: dark; foxctl theme light|dark)"
   fan_found=0
   for hw in /sys/class/hwmon/hwmon*/fan*_input; do [ -r "$hw" ] && fan_found=1; done
   [ "$fan_found" = 1 ] && echo "OK   leitura de RPM da ventoinha (hwmon)" || echo "AVISO sem leitura de RPM (hwmon) — esperado no LOQ padrao (docs/FAN.md)"
