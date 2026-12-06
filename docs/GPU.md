@@ -16,8 +16,14 @@ foxctl gpu integrated   # só iGPU (máxima bateria)
 foxctl gpu nvidia       # tudo na NVIDIA (jogos; gasta mais bateria)
 ```
 
-- Driver: NVIDIA proprietário 550 (`nvidia-driver-550`), `nvidia-drm modeset=1`
-  (ver `hardware/lenovo-loq/modprobe/nvidia-foxos.conf`).
+- Driver: NVIDIA proprietário **580**, módulos **pré-compilados**
+  (`linux-modules-nvidia-580-generic`, para o kernel stock) + userspace
+  580, `nvidia-drm modeset=1` (ver `hardware/lenovo-loq/modprobe/nvidia-foxos.conf`).
+  O `nvidia-driver-550` não é mais usado: hoje ele é só transição para o
+  580, que depende de DKMS — e DKMS dentro do chroot quebrou o build da
+  ISO em 2026-12-06 (ver `docs/ISO-RELEASES.md`). Depois de instalar o
+  FoxOS, `foxctl drivers` (`ubuntu-drivers autoinstall`) instala o driver
+  completo no sistema já instalado, se for preciso.
 - Offload por app (Wayland): `__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia <app>`.
 - `foxctl run --gpu <app>` (v0.2, implementado) faz o offload com um comando só
   e falha com erro claro se a NVIDIA não estiver detectada; `foxctl run --igpu <app>`
