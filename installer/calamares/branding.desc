@@ -1,0 +1,31 @@
+# FoxOS v0.2 — Calamares branding
+# Instalado em /etc/calamares/branding/foxos/branding.desc pelo
+# installer/install-calamares.sh (junto com settings.conf e modules/).
+---
+componentName: foxos
+
+welcomeStyleCalamares: true
+
+strings:
+    productName: FoxOS
+    version: "0.2"
+    shortVersion: "0.2"
+    shortProductName: FoxOS
+    bootloaderEntryName: FoxOS
+    productUrl: "https://github.com/pp4ppphelipe88/FoxOS"
+    supportUrl: "https://github.com/pp4ppphelipe88/FoxOS/issues"
+    knownIssuesUrl: "https://github.com/pp4ppphelipe88/FoxOS/issues"
+    releaseNotesUrl: "https://github.com/pp4ppphelipe88/FoxOS/blob/main/docs/ROADMAP.md"
+
+images:
+    productLogo: "logo.png"
+    productIcon: "logo.png"
+    productWelcome: "welcome.png"
+
+style:
+    sidebarBackground: "#1a1a2e"
+    sidebarText: "#ffffff"
+    sidebarTextSelect: "#ff9f43"
+    sidebarTextHighlight: "#ff9f43"
+
+slideshow: "show.qml"
