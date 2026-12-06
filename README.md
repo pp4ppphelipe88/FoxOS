@@ -53,7 +53,8 @@ FoxOS/
 ├── hardware/lenovo-loq/   # detecção, udev rules, modprobe, notas Intel + Ryzen
 ├── desktop/themes/        # temas claro/escuro do Hyprland (v0.4)
 ├── desktop/wallpapers/    # papéis de parede SVG próprios (v0.4)
-├── docs/                  # ROADMAP.md, ANIMATIONS.md, GPU.md, FAN.md, TESTING-LOQ.md, STORE.md, CONTROL-CENTER.md, OTA.md, THEMES.md, BENCHMARKS.md
+├── docs/                  # ROADMAP.md, ANIMATIONS.md, GPU.md, FAN.md, TESTING-LOQ.md, STORE.md, CONTROL-CENTER.md, OTA.md, THEMES.md, BENCHMARKS.md, ISO-RELEASES.md
+├── .github/workflows/      # check.yml (make check) + build-iso.yml (ISO em Releases)
 └── Makefile               # make build | make vm | make check | make clean
 ```
 
@@ -75,6 +76,20 @@ make clean
 > para o particionamento recomendado e como testar a instalação em VM.
 
 Detalhes do build: ver [`build/README.md`](build/README.md).
+
+## Baixar a ISO (Releases)
+
+A ISO é gerada automaticamente pelo GitHub Actions e publicada na
+página de **Releases** — não precisa compilar no seu notebook:
+
+1. Crie e envie uma tag, ex.: `git tag v0.4.1 && git push origin v0.4.1`
+   (ou dispare manualmente em Actions → build-iso).
+2. Acompanhe em **Actions** e baixe a ISO em
+   [Releases](https://github.com/pp4ppphelipe88/FoxOS/releases)
+   (`foxos-<versao>-amd64.iso` + `SHA256SUMS`).
+
+Passo a passo, limites (tempo, disco, ISO < 2 GiB) e o que fazer se o
+workflow falhar: ver [`docs/ISO-RELEASES.md`](docs/ISO-RELEASES.md).
 
 ## O que o v0.2 já tem (funcional vs. esqueleto)
 
