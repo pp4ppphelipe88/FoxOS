@@ -3,7 +3,7 @@ name: build-iso
 # Gera a ISO do FoxOS e publica como Release no GitHub.
 #
 # Disparo:
-#   - push de tag v* (ex.: v0.4.1) — a release usa a propria tag;
+#   - push de tag v* ou Beta-* (ex.: v0.4.1, Beta-0.0.1b);
 #   - manual: Actions > build-iso > Run workflow, informando a tag.
 #
 # ATENCAO — limites do runner gratuito (ubuntu-24.04):
@@ -21,10 +21,11 @@ on:
   push:
     tags:
       - "v*"
+      - "Beta-*"
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag da release a criar (ex.: v0.4.1)"
+        description: "Tag da release a criar (ex.: v0.4.1 ou Beta-0.0.1b)"
         required: true
         type: string
       prerelease:
@@ -46,8 +47,8 @@ jobs:
     steps:
       - name: Validar formato da tag
         run: |
-          if [[ ! "$FOXOS_VERSION" =~ ^v[^[:space:]]+$ ]]; then
-            echo "ERRO: Tag '$FOXOS_VERSION' invalida. Use o padrao v* sem espacos (ex.: v0.0.1-beta)."
+          if ! git check-ref-format --tags "$FOXOS_VERSION"; then
+            echo "ERRO: Tag '$FOXOS_VERSION' invalida para o Git (evite espacos ou caracteres especiais)."
             exit 1
           fi
 
