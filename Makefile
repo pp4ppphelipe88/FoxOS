@@ -1,10 +1,13 @@
-.PHONY: build vm check clean install-desktop install-foxctl install-installer install-store install-control-center install-ota install-theme install-bench
+.PHONY: build vm check clean validate-packages install-desktop install-foxctl install-installer install-store install-control-center install-ota install-theme install-bench
 
 VERSION := $(shell cat VERSION 2>/dev/null || echo 0.4.0)
 ISO ?= out/foxos-$(VERSION)-amd64.iso
 
 build:
 	./build/build-iso.sh
+
+validate-packages:
+	./build/validate-packages.sh
 
 vm: $(ISO)
 	qemu-system-x86_64 -enable-kvm -m 8192 -smp 4 -cdrom $(ISO) -boot d \
@@ -24,7 +27,7 @@ install-installer:
 
 check:
 	@echo "== bash -n =="
-	@for f in build/build-iso.sh foxctl/foxctl desktop/scripts/*.sh desktop/hyprland/hyprglass/*.sh hardware/lenovo-loq/*.sh installer/*.sh ota/fox-ota benchmarks/fox-bench; do \
+	@for f in build/build-iso.sh build/validate-packages.sh foxctl/foxctl desktop/scripts/*.sh desktop/hyprland/hyprglass/*.sh hardware/lenovo-loq/*.sh installer/*.sh ota/fox-ota benchmarks/fox-bench; do \
 		[ -f "$$f" ] && bash -n "$$f" && echo "OK $$f"; done
 	@echo "== python -m py_compile =="
 	@python3 -m py_compile store/foxstore control-center/fox-control-center.py && echo "OK python"
