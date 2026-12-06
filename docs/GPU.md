@@ -1,4 +1,4 @@
-# GPU no LOQ — FoxOS v0.1
+# GPU no LOQ — FoxOS v0.2
 
 ## O problema do LOQ
 
@@ -19,7 +19,9 @@ foxctl gpu nvidia       # tudo na NVIDIA (jogos; gasta mais bateria)
 - Driver: NVIDIA proprietário 550 (`nvidia-driver-550`), `nvidia-drm modeset=1`
   (ver `hardware/lenovo-loq/modprobe/nvidia-foxos.conf`).
 - Offload por app (Wayland): `__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia <app>`.
-- `foxctl run --gpu` (offload por app com um comando só) é fase 2.
+- `foxctl run --gpu <app>` (v0.2, implementado) faz o offload com um comando só
+  e falha com erro claro se a NVIDIA não estiver detectada; `foxctl run --igpu <app>`
+  roda na iGPU. Verificar com `nvidia-smi` durante a execução.
 
 ## Cuidados
 
