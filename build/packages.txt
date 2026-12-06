@@ -1,42 +1,77 @@
 # FoxOS v0.4 — pacotes da ISO (Ubuntu 24.04 noble)
-# Kernel / boot
+#
+# ONDE CADA PACOTE VEM (ver docs/ISO-RELEASES.md, secao "Falha 2026-12-06"):
+#  - Ubuntu main / restricted / universe / multiverse: o build-iso.sh
+#    habilita os 4 componentes dentro do chroot ANTES do apt install.
+#    O debootstrap --variant=minbase so cria sources com `main` — sem
+#    isso o apt falha com "Unable to locate package" em quase tudo.
+#  - PPA cppiber/hyprland: hyprland e o ecossistema Hyprland NAO existem
+#    no Ubuntu 24.04 (so a partir do 24.10, universe). O PPA, de
+#    Constantin Piber, tem builds para noble (verificado em
+#    launchpad.net/~cppiber/+archive/ubuntu/hyprland e
+#    github.com/cpiber/hyprland-ppa).
+#  - nwg-dock-hyprland NAO tem pacote no Ubuntu: e compilado do fonte
+#    pelo build-iso.sh (passo 3), nao entra nesta lista.
+#  - lupin-casper foi REMOVIDO do arquivo do Ubuntu (WUBI morreu,
+#    LP #1960457); as funcoes dele foram para o casper. So `casper`.
+#  - polkit-kde-agent-1 foi substituido por policykit-1-gnome: e o
+#    agente que o hyprland.conf realmente executa
+#    (/usr/lib/policykit-1-gnome/polkit-gnome-authentication-agent-1).
+#  - swaync NAO existe com esse nome no noble: o pacote Ubuntu e
+#    sway-notification-center (0.9.0, universe), que instala o
+#    binario `swaync` — o `exec-once = swaync` do hyprland.conf
+#    continua valido.
+#  - glmark2 NAO existe com esse nome no noble: o fonte glmark2 gera
+#    pacotes separados; para Wayland o certo e glmark2-wayland
+#    (2023.01, universe; binario /usr/bin/glmark2-wayland).
+#
+# VERIFICACAO (2026-12-06): cada pacote desta lista foi conferido
+# contra os indices Packages reais do noble (noble + noble-updates +
+# noble-security, main/restricted/universe/multiverse, espelho Azure),
+# com componente e versao anotados em docs/ISO-RELEASES.md. O que
+# nao estava nesses indices saiu da lista (ver acima) ou foi para
+# build/packages-ppa.txt.
+#
+# Kernel / boot (main)
 linux-image-generic
 linux-headers-generic
 grub-efi-amd64 grub-pc-bin
 initramfs-tools
-# Firmware LOQ (Wi-Fi/Bluetooth/NVMe)
+# Firmware LOQ — Wi-Fi/Bluetooth/NVMe (main)
 linux-firmware
 firmware-sof-signed
-# Wayland / Hyprland
-hyprland
+# Ferramentas de apt/PPA dentro do chroot (main) — o build-iso.sh usa
+# add-apt-repository para o PPA Hyprland
+software-properties-common gnupg
+# Wayland / desktop (universe)
 waybar
 wofi
-nwg-dock-hyprland
-swaync
-hyprlock hypridle
+sway-notification-center
 kitty
-polkit-kde-agent-1
-xdg-desktop-portal-hyprland
-# NVIDIA (RTX 3050) — driver proprietario + PRIME
+brightnessctl
+policykit-1-gnome
+# Hyprland + ecossistema: NAO estao aqui — vao em build/packages-ppa.txt
+# (PPA cppiber/hyprland). O build-iso.sh instala essa lista num passo
+# separado, para uma falha do PPA nao confundir com falha do Ubuntu.
+# NVIDIA (RTX 3050) — driver proprietario (restricted) + PRIME
 nvidia-driver-550
 nvidia-prime
 nvidia-settings
-# Rede / bluetooth / som
+# Rede / bluetooth / som (main)
 network-manager
 bluez pipewire pipewire-pulse wireplumber
-# Ferramentas do foxctl
-brightnessctl upower tlp lm-sensors
+# Ferramentas do foxctl (main/universe)
+upower tlp lm-sensors
 pciutils usbutils curl git vim
-# Live
-casper lupin-casper
-# Instalador grafico (v0.2)
+# Live (main/universe) — sem lupin-casper (removido do arquivo)
+casper
+# Instalador grafico (v0.2, universe)
 calamares
-# Energia (power-profiles-daemon e o que o foxctl fan usa)
+# Energia (main) — power-profiles-daemon e o que o foxctl fan usa
 power-profiles-daemon
-# Fox Store / Centro de Controle / OTA (v0.3)
+# Fox Store / Centro de Controle / OTA (v0.3, universe)
 flatpak
 python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
 timeshift btrfs-progs
-# Temas + benchmarks (v0.4)
-hyprpaper
-mangohud glmark2 mesa-utils
+# Temas + benchmarks (v0.4, universe)
+mangohud glmark2-wayland mesa-utils
