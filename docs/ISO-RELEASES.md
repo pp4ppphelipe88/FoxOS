@@ -276,6 +276,84 @@ só o Hyprland mudou) e testar o boot gráfico em VM. Ferramentas que
 existem para ajudar: `hyprconf2lua` (PyPI). Até a migração, a ISO
 gera, instala e boota — mas o desktop não é o do FoxOS.
 
+## Falha 2026-12-06 (4): checagem "'Hyprland' nao encontrado no chroot" — a correção (3) NÃO resolveu (corrigida)
+
+### O que aconteceu
+
+A run seguinte falhou em 6m21s, no mesmo ponto do passo [2/5] —
+de novo **depois** de o apt instalar o Hyprland com sucesso:
+
+```
+Setting up hyprland (0.57.2-1ppa3) ...
+Setting up hyprlock (0.9.7-1ppa2) ...
+Setting up hyprpolkitagent (0.2.0-1ppa2) ...
+Processing triggers for libc-bin (2.39-0ubuntu8) ...
+ERRO: binario 'Hyprland' (pacote 'hyprland') nao encontrado no chroot.
+Error: Process completed with exit code 1.
+```
+
+Desta vez o nome estava certo (`Hyprland`, H maiúsculo) e mesmo
+assim falhou — ou seja, a causa não era o nome.
+
+### Causa raiz (confirmada por reprodução)
+
+O problema nunca foi o nome do binário, e sim o **mecanismo** da
+checagem. A função `verify_pkg` fazia:
+
+```bash
+chroot "$CHROOT" command -v "$bin"
+```
+
+Mas `command` é um **builtin do shell** — não existe como binário em
+`/usr/bin` nem em `/bin`. O `chroot` executa um programa pelo nome, e
+não há programa chamado `command` para executar: ele falha sempre,
+com exit 127, para qualquer pacote. Reproduzido em 2026-12-06:
+
+```
+$ chroot / command -v ls
+chroot: failed to run command 'command': No such file or directory
+$ echo $?   # 127
+$ chroot / /bin/sh -c 'command -v ls'
+/usr/bin/ls   # exit 0 — o mecanismo certo é via shell, ou sem chroot
+```
+
+A correção (3) só trocou `hyprland` por `Hyprland` e manteve o
+`chroot ... command -v ...` — por isso a run seguinte quebrou no
+mesmo lugar, com a mensagem agora em maiúsculo.
+
+Sobre o caminho real do binário: o pacote instala
+**`/usr/bin/Hyprland`** (a lista de arquivos do pacote Debian
+confirma `/usr/bin/Hyprland`; o Debian ainda empacota um
+`/usr/bin/hyprland` minúsculo como wrapper). O PPA cppiber compila
+do mesmo fonte upstream, então o binário é `Hyprland` — mas a
+checagem nova aceita os dois casos, para não depender disso.
+
+### O que foi corrigido
+
+- **`build/build-iso.sh`, `verify_pkg` reescrita**:
+  - **Fonte de verdade = status do pacote** (`dpkg-query -W`
+    dentro do chroot — `dpkg-query` é um binário de verdade, roda
+    no chroot sem problema). Falha fatal se o pacote não estiver
+    `install ok installed`.
+  - **Binário verificado pelo HOST** (`test -x` no caminho real
+    dentro do chroot: `/usr/bin/Hyprland` ou `/usr/bin/hyprland`,
+    e `/bin/` como fallback), sem executar nada dentro do chroot.
+  - Se o binário não for achado, vira **AVISO** (não falha o
+    build) e o log mostra a lista de arquivos do pacote
+    (`dpkg-query -L`) — uma ausência real continua visível.
+  - Justificativa: as falhas (3) e (4) foram **falsos negativos da
+    própria checagem de binário**, enquanto o status do dpkg nunca
+    mentiu. Manter o binário como falha fatal seria arriscar um
+    terceiro falso negativo pelo mesmo motivo.
+- **Validação (2026-12-06)**: o loop de busca do binário foi testado
+  em 3 casos simulados — só `Hyprland`, só `hyprland` minúsculo e
+  ausente (vira AVISO) — todos com o resultado esperado; `make check`
+  passou.
+
+O aviso da falha (3) continua valendo: destravar o build não faz o
+desktop subir com a cara do FoxOS — ainda falta a migração para
+`hyprland.lua` (Hyprland 0.57 não lê `.conf`).
+
 ## A versão `v0.0.1b` do log
 
 O log mostrava `== FoxOS build v0.0.1b ==` com o `VERSION` do repo em
@@ -385,7 +463,8 @@ Abra a execução em **Actions → build-iso** e veja em qual passo parou:
 | `Build da ISO` — `debootstrap` | rede ou espelho Ubuntu fora | Re-execute; se persistir, troque o espelho em `build/build-iso.sh` |
 | `Build da ISO` — `Unable to locate package` / `no installation candidate` | sources do chroot sem universe/restricted, ou pacote fora do Ubuntu | Corrigido em 2026-12-06 (ver seção acima). Se voltar a acontecer, veja qual pacote: se for do PPA Hyprland, o PPA pode ter parado de buildar para noble; se for do Ubuntu, confira `build/packages.txt` |
 | `Build da ISO` — `Errors were encountered while processing: nvidia-dkms-580 / nvidia-driver-580 / nvidia-driver-550`, exit 100 | DKMS compilando módulo dentro do chroot (`uname -r` = kernel do host do runner) | Corrigido em 2026-12-06 (ver "Falha 2026-12-06 (2)"): driver NVIDIA agora entra como módulos pré-compilados, sem DKMS. Se voltar, confira se algum pacote voltou a puxar `nvidia-dkms` (`validate-packages.sh` falha nesse caso) |
-| `Build da ISO` — `ERRO: 'hyprland' nao foi instalado no chroot.`, exit 1 | Checagem testava o binário pelo nome do pacote (`command -v hyprland`), mas o binário é `Hyprland` (H maiúsculo) | Corrigido em 2026-12-06 (ver "Falha 2026-12-06 (3)"): a checagem agora testa o pacote (dpkg-query) e o binário com o nome real. Atenção: isso só destrava o build — o desktop ainda precisa da migração para `hyprland.lua` (Hyprland 0.57 não lê `.conf`) |
+| `Build da ISO` — `ERRO: 'hyprland' nao foi instalado no chroot.`, exit 1 | Checagem testava o binário pelo nome do pacote (`command -v hyprland`), mas o binário é `Hyprland` (H maiúsculo) | "Corrigido" em 2026-12-06 (ver "Falha 2026-12-06 (3)") — mas NÃO resolveu: o mecanismo (`chroot ... command -v ...`) continuava quebrado, ver falha (4) abaixo. Atenção: isso só destrava o build — o desktop ainda precisa da migração para `hyprland.lua` (Hyprland 0.57 não lê `.conf`) |
+| `Build da ISO` — `ERRO: binario 'Hyprland' (pacote 'hyprland') nao encontrado no chroot.`, exit 1 | `command` é builtin de shell, não binário: `chroot ... command -v ...` falha sempre com exit 127, para qualquer pacote | Corrigido em 2026-12-06 (ver "Falha 2026-12-06 (4)"): fonte de verdade passou a ser o status do pacote (dpkg-query); o binário é verificado pelo host (`test -x`) e, se faltar, vira só AVISO com `dpkg -L` no log |
 | `Build da ISO` — disco cheio | chroot + squashfs + ISO passam de ~14 GB | Veja "ISO maior que 2 GiB" abaixo; reduza `build/packages.txt` |
 | `Build da ISO` — `grub-mkrescue` | falta pacote grub no runner | O workflow já instala `grub-common grub-pc-bin grub-efi-amd64-bin`; se falhar, abra uma issue com o log |
 | `Verificar tamanho` — ISO > 2 GiB | pacotes demais (NVIDIA + firmware) | Veja abaixo |
