@@ -42,12 +42,34 @@
       `foxctl ota`; `doctor` agora checa foxstore/fox-ota/flatpak/timeshift.
 - [x] Build da ISO v0.3 inclui Store, Centro de Controle e OTA.
 
-## Fase 4 — v0.4 (próxima)
-- [ ] Suporte LOQ Ryzen (Gaming 3i AMD) e mais telas (120/144 Hz)
-- [ ] Benchmarks: bateria em uso leve, FPS em jogos, tempo de boot
-- [ ] Tema claro/escuro, papéis de parede, ícones próprios (raposa)
-- [ ] Genie com deformação real (plugin de compositor próprio — investigar)
-- [ ] Curva de ventoinha manual, se o `yogafan` entrar no kernel ou o
-      LenovoLegionLinux for validado no 15IAX9E
-- [ ] Testes em hardware LOQ real (15IAX9E) executados — **pendente, precisa
-      do notebook físico**; nenhum teste foi afirmado como feito
+## Fase 4 — v0.4 (esta entrega)
+- [x] Suporte LOQ Ryzen (15AHP9: Ryzen 5 8645HS / Ryzen 7 8845HS,
+      Radeon 760M/780M, RTX 3050/4050/4060) — `hardware/lenovo-loq/ryzen.md`,
+      `detect-loq.sh` distingue Intel+NVIDIA / AMD+NVIDIA / AMD só / Intel só,
+      `foxctl` entende AMD. **Nenhum LOQ Ryzen foi testado ainda.**
+- [x] Benchmarks — `benchmarks/fox-bench` (boot, bateria, FPS via
+      MangoHud, compare) + `docs/BENCHMARKS.md`. **Nenhum resultado
+      medido ainda** — os números só existem após rodar no hardware.
+- [x] Tema claro/escuro completo — `foxctl theme light|dark` (Hyprland +
+      Waybar + papel de parede + apps GTK), persistido; papéis de parede
+      SVG próprios (raposa); página Aparência no Centro de Controle.
+      Ver `docs/THEMES.md`.
+- [x] Genie com deformação — investigado e documentado: existe no fork
+      do hyprglass (nothing-liquid, Hyprland 0.56); `minimize.sh` usa o
+      plugin quando carregado, senão cai na aproximação slidefade.
+      Instalador em `desktop/hyprland/hyprglass/`. **Não testado.**
+- [x] Curva de ventoinha manual — reavaliado em dez/2026: yogafan v12–v14
+      (só monitoramento, fora do kernel 6.8); LenovoLegionLinux PR #525
+      (fan unlock LOQ 83SC; curva EC3 é o próximo PR); LenovoLOQLinux
+      (curva real só no 15IAX9, com risco de brick). `foxctl fan curve`
+      implementado **trancado/experimental** (só via sysfs de módulo de
+      terceiros + confirmação explícita). Ver `docs/FAN.md`.
+- [ ] Testes em hardware LOQ real (15IAX9E e Ryzen) executados — **pendente,
+      precisa do notebook físico**; nenhum teste foi afirmado como feito
+
+## Fase 5 — v0.5 (próxima)
+- [ ] Testes em hardware LOQ real (15IAX9E + 15AHP9) executados e anotados
+- [ ] Ícones próprios (raposa) e tema de ícones completo
+- [ ] Genie testado numa VM com Hyprland 0.56 + fork hyprglass
+- [ ] Curva de ventoinha testada no 15IAX9E (se o dono aceitar o risco)
+- [ ] Build da ISO v0.4 testada em VM UEFI
