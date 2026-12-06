@@ -1,14 +1,14 @@
 # 🦊 FoxOS
 
 **FoxOS é uma distribuição Linux inspirada no macOS, otimizada para notebooks Lenovo LOQ.**
-Versão atual: **v0.3 — Fox Store, Centro de Controle gráfico e OTA com snapshots** (projeto real e estruturado, ainda não é um SO completo pronto para uso diário).
+Versão atual: **v0.4 — LOQ Ryzen, benchmarks, temas claro/escuro, genie com deformação (experimental) e curva de ventoinha trancada** (projeto real e estruturado, ainda não é um SO completo pronto para uso diário).
 
-> ⚠️ Honestidade de v0.3: isto é a fundação — base, build da ISO, desktop, animações, loja, centro de controle e OTA. A ISO gerada pelo `build/build-iso.sh` é uma imagem live funcional em VM, com o instalador Calamares incluído — mas a instalação completa, a Fox Store, o Centro de Controle e o rollback OTA ainda não foram testados em VM nem em hardware real, e a ventoinha não tem curva manual (o kernel padrão não expõe controle EC do LOQ; ver `docs/FAN.md`). Testes em hardware real continuam pendentes.
+> ⚠️ Honestidade de v0.4: isto é a fundação — base, build da ISO, desktop, animações, loja, centro de controle, OTA, temas e benchmarks. A ISO gerada pelo `build/build-iso.sh` é uma imagem live funcional em VM, com o instalador Calamares incluído — mas a instalação completa, a Fox Store, o Centro de Controle, o rollback OTA, os temas no hardware, os benchmarks e o genie ainda não foram testados em VM nem em hardware real, e a curva de ventoinha manual continua trancada/experimental (ver `docs/FAN.md`). Testes em hardware real continuam pendentes.
 
 ## Visão
 
 - **Visual macOS-like, sem ser macOS:** barra superior (menu bar), dock central com magnificação, Launchpad, Mission Control (visão de workspaces), cantos arredondados, blur e animações suaves — tudo sobre Wayland.
-- **Foco LOQ:** Lenovo LOQ-E / Essential / Gaming 3i, incluindo o **LOQ 15IAX9E** (Intel Core i5-12450HX, RTX 3050 6 GB, 16 GB DDR5). O BIOS do LOQ só oferece modo **híbrido ou integrado** (sem dGPU-only) — o FoxOS gerencia isso em software.
+- **Foco LOQ:** Lenovo LOQ-E / Essential / Gaming 3i, incluindo o **LOQ 15IAX9E** (Intel Core i5-12450HX, RTX 3050 6 GB, 16 GB DDR5) e o **LOQ 15AHP9** (Ryzen 7 8845HS, Radeon 780M, RTX 4050). O BIOS do LOQ só oferece modo **híbrido ou integrado** (sem dGPU-only) — o FoxOS gerencia isso em software.
 - **Performance e bateria:** Wayland + Hyprland (leve), GPU híbrida por padrão, perfis de energia e ventoinha pensados para jogo e para uso no dia a dia.
 
 ## Base Linux — por que Ubuntu 24.04 LTS
@@ -25,9 +25,9 @@ Versão atual: **v0.3 — Fox Store, Centro de Controle gráfico e OTA com snaps
 
 | Item | Mínimo | Recomendado / testado |
 |---|---|---|
-| Notebook | Lenovo LOQ (qualquer linha LOQ-E / Essential / Gaming 3i) | **LOQ 15IAX9E** |
-| CPU | Intel Core i5 12ª gen / Ryzen 5 7000 | i5-12450HX |
-| GPU | Intel UHD / AMD integrada | RTX 3050 6 GB + iGPU Intel (híbrido) |
+| Notebook | Lenovo LOQ (qualquer linha LOQ-E / Essential / Gaming 3i) | **LOQ 15IAX9E** / **LOQ 15AHP9** |
+| CPU | Intel Core i5 12ª gen / Ryzen 5 7000 | i5-12450HX / Ryzen 7 8845HS |
+| GPU | Intel UHD / AMD integrada | RTX 3050 6 GB + iGPU Intel (híbrido) / Radeon 780M + RTX 4050 |
 | RAM | 8 GB | 16 GB DDR5 |
 | Armazenamento | 32 GB livres | SSD NVMe 512 GB |
 | BIOS | UEFI, Secure Boot desligado na v0.1 | **VMD desligado**, modo gráfico **Híbrido** |
@@ -49,8 +49,11 @@ FoxOS/
 ├── store/                 # Fox Store: catalog.json, foxstore (CLI), fox-store.py (GTK)
 ├── control-center/        # Centro de Controle gráfico (GTK/libadwaita)
 ├── ota/                   # fox-ota: atualização com snapshot (timeshift/snapper)
-├── hardware/lenovo-loq/   # detecção, udev rules, modprobe, notas de hardware
-├── docs/                  # ROADMAP.md, ANIMATIONS.md, GPU.md, FAN.md, TESTING-LOQ.md, STORE.md, CONTROL-CENTER.md, OTA.md
+├── benchmarks/            # fox-bench: boot, bateria, FPS (v0.4)
+├── hardware/lenovo-loq/   # detecção, udev rules, modprobe, notas Intel + Ryzen
+├── desktop/themes/        # temas claro/escuro do Hyprland (v0.4)
+├── desktop/wallpapers/    # papéis de parede SVG próprios (v0.4)
+├── docs/                  # ROADMAP.md, ANIMATIONS.md, GPU.md, FAN.md, TESTING-LOQ.md, STORE.md, CONTROL-CENTER.md, OTA.md, THEMES.md, BENCHMARKS.md
 └── Makefile               # make build | make vm | make check | make clean
 ```
 
@@ -62,7 +65,7 @@ Pré-requisitos (host Ubuntu/Debian): `debootstrap mksquashfs xorriso qemu-syste
 git clone https://github.com/pp4ppphelipe88/FoxOS.git
 cd FoxOS
 make check        # valida scripts (bash -n), YAML do Calamares e configs
-make build        # gera out/foxos-0.3-amd64.iso  (demora; precisa de sudo/rede)
+make build        # gera out/foxos-0.4-amd64.iso  (demora; precisa de sudo/rede)
 make vm           # boota a ISO no QEMU (8 GB RAM, KVM se disponível)
 make clean
 ```
@@ -87,12 +90,18 @@ Detalhes do build: ver [`build/README.md`](build/README.md).
 | Fox Store (17 apps, apt/Flathub/web apps) | Funcional (CLI + GUI); **instalação real de apps ainda não testada** — ver `docs/STORE.md` |
 | Centro de Controle gráfico | Páginas Wi-Fi/Bluetooth/Tela/Som/Energia/GPU/Ventoinha/Atualizações; **GUI ainda não testada** — ver `docs/CONTROL-CENTER.md` |
 | OTA + snapshots | `fox-ota check/update/snapshot/list/rollback` funcionais em dry-run; **rollback nunca testado** — ver `docs/OTA.md` |
+| Temas claro/escuro | `foxctl theme light\|dark` (Hyprland + Waybar + papel de parede + GTK); **não testado no desktop real** — ver `docs/THEMES.md` |
+| LOQ Ryzen (15AHP9) | Detecção e notas (`hardware/lenovo-loq/ryzen.md`); **nenhum LOQ Ryzen testado** |
+| Benchmarks | `fox-bench boot\|battery\|fps\|compare`; **nenhum resultado medido** — ver `docs/BENCHMARKS.md` |
+| Genie com deformação | Caminho real via fork hyprglass (experimental, Hyprland 0.56); **não testado** — ver `docs/ANIMATIONS.md` |
+| Curva de ventoinha manual | Trancada/experimental (`foxctl fan curve`, só com módulo de terceiros) — ver `docs/FAN.md` |
 
 ## Roadmap
 
 - **Fase 1 — v0.1:** base Ubuntu, ISO live, Hyprland + animações, `foxctl` básico, suporte LOQ 15IAX9E.
-- **Fase 2 — v0.2 (esta):** instalador Calamares, `foxctl fan` com leitura real via hwmon (+ `probe`), `foxctl run --gpu` (PRIME offload por app), minimizar genie-like no Hyprland, checklist de testes no LOQ real. Curva de ventoinha manual **não** existe no kernel padrão (ver `docs/FAN.md`); testes em hardware ainda não executados.
-- **Fase 3 — v0.3 (esta):** Fox Store, centro de controle gráfico, OTA + snapshots (timeshift/snapper). Temas, suporte a mais modelos LOQ (Ryzen) e testes de bateria/jogos ficam para a fase 4.
+- **Fase 2 — v0.2:** instalador Calamares, `foxctl fan` com leitura real via hwmon (+ `probe`), `foxctl run --gpu` (PRIME offload por app), minimizar genie-like no Hyprland, checklist de testes no LOQ real.
+- **Fase 3 — v0.3:** Fox Store, centro de controle gráfico, OTA + snapshots (timeshift/snapper).
+- **Fase 4 — v0.4 (esta):** suporte LOQ Ryzen, `fox-bench`, temas claro/escuro com papéis de parede próprios, genie com deformação (caminho via fork hyprglass, experimental) e curva de ventoinha reavaliada/trancada. Testes em hardware real continuam pendentes.
 
 Ver [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
