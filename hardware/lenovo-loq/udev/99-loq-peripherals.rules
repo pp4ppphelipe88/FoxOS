@@ -1,0 +1,6 @@
+# FoxOS — Lenovo LOQ: quirks de perifericos
+# Touchpad I2C: nao suspender durante uso (evita touchpad "morto" apos resume)
+ACTION=="add", SUBSYSTEM=="i2c", ATTR{name}=="*ELAN*", TEST=="power/control", ATTR{power/control}="on"
+ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="04f3", ATTR{power/control}="on"
+# USB: autosuspend liberado para economizar bateria, exceto receptor wireless
+ACTION=="add", SUBSYSTEM=="usb", ATTR{power/control}="auto"
