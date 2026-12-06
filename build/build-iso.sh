@@ -11,7 +11,19 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$ROOT/build/work"
 CHROOT="$ROOT/build/chroot"
 VERSION="${FOXOS_VERSION:-$(cat "$ROOT/VERSION" 2>/dev/null || echo 0.4.0)}"
+# Normaliza a tag: "v0.4.1" -> "0.4.1", "Beta-0.0.1b" -> "0.0.1b".
+# A versao da ISO vem da TAG que disparou o build (workflow), nao do
+# arquivo VERSION — foi por isso que a run manual com a tag "0.0.1b"
+# imprimiu "FoxOS build v0.0.1b" mesmo com VERSION=0.4.0 no repo.
 VERSION="${VERSION#v}"
+VERSION="${VERSION#Beta-}"
+VERSION="${VERSION#beta-}"
+FILE_VERSION="$(cat "$ROOT/VERSION" 2>/dev/null || echo "")"
+if [ -n "$FILE_VERSION" ] && [ "$VERSION" != "$FILE_VERSION" ]; then
+  echo "AVISO: versao da tag ($VERSION) difere do arquivo VERSION ($FILE_VERSION)."
+  echo "A ISO vai sair como $VERSION. Se for release estavel, alinhe o"
+  echo "arquivo VERSION no proximo commit (ou use a tag v$FILE_VERSION)."
+fi
 OUT="$ROOT/out/foxos-${VERSION}-amd64.iso"
 CODENAME="noble"
 DRY_RUN=0
@@ -32,11 +44,54 @@ echo "[1/5] debootstrap $CODENAME ..."
 [ -d "$CHROOT" ] || debootstrap --variant=minbase "$CODENAME" "$CHROOT" http://archive.ubuntu.com/ubuntu/
 
 echo "[2/5] pacotes dentro do chroot ..."
-cp "$ROOT/build/packages.txt" "$CHROOT/tmp/packages.txt"
+# CAUSA RAIZ DA FALHA DE 2026-12-06 (Actions): o debootstrap
+# --variant=minbase cria as sources do chroot apenas com o componente
+# `main`. O apt update dentro do chroot so buscava noble/main — por
+# isso quase tudo deu "Unable to locate package" (waybar, wofi,
+# kitty, calamares, flatpak, nvidia-driver-550, etc. estao em
+# universe/restricted) e "no installation candidate" (lm-sensors,
+# polkit-kde-agent-1, mesa-utils, que so existem fora do main).
+# Sem habilitar os componentes, nenhum pacote fora do main instala.
+#
+# 1) Reescreve as sources do chroot (formato DEB822, padrao do noble)
+#    com os 4 componentes, para noble + noble-updates + noble-security.
+cat > "$CHROOT/etc/apt/sources.list.d/ubuntu.sources" <<SOURCES
+Types: deb
+URIs: http://archive.ubuntu.com/ubuntu/
+Suites: noble noble-updates noble-security
+Components: main restricted universe multiverse
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+SOURCES
+rm -f "$CHROOT/etc/apt/sources.list"
 chroot "$CHROOT" apt-get update
+# 2) PPA Hyprland (cppiber/hyprland): hyprland, hyprlock, hypridle,
+#    hyprpaper, hyprpolkitagent e xdg-desktop-portal-hyprland NAO
+#    existem no Ubuntu 24.04 (so a partir do 24.10, universe).
+#    O PPA e de terceiros (Constantin Piber), com builds para noble.
+#    software-properties-common/gnupg ja vao no packages.txt (main).
+chroot "$CHROOT" apt-get install -y --no-install-recommends software-properties-common gnupg
+if ! chroot "$CHROOT" add-apt-repository -y ppa:cppiber/hyprland; then
+  echo "ERRO: nao consegui adicionar o PPA cppiber/hyprland dentro do chroot."
+  echo "Sem ele nao ha hyprland no Ubuntu 24.04. Veja docs/ISO-RELEASES.md."
+  exit 1
+fi
+chroot "$CHROOT" apt-get update
+# 3) Pacotes do Ubuntu (main/universe/restricted) e do PPA, em passos
+#    separados — se o PPA falhar, o log mostra em qual passo e com qual
+#    pacote, em vez de misturar tudo num unico erro.
+cp "$ROOT/build/packages.txt" "$CHROOT/tmp/packages.txt"
+cp "$ROOT/build/packages-ppa.txt" "$CHROOT/tmp/packages-ppa.txt"
 # shellcheck disable=SC2046
 chroot "$CHROOT" apt-get install -y --no-install-recommends $(grep -v '^#' "$CHROOT/tmp/packages.txt" | grep -v '^$')
+# shellcheck disable=SC2046
+chroot "$CHROOT" apt-get install -y --no-install-recommends $(grep -v '^#' "$CHROOT/tmp/packages-ppa.txt" | grep -v '^$')
 chroot "$CHROOT" apt-get clean
+# 4) Verificacao: os binarios-chave tem que existir no chroot. Falhar
+#    aqui (com o nome do binario) e melhor do que gerar uma ISO sem desktop.
+for b in hyprland waybar wofi kitty hyprpaper hyprlock calamares flatpak; do
+  chroot "$CHROOT" command -v "$b" >/dev/null 2>&1 || { echo "ERRO: '$b' nao foi instalado no chroot."; exit 1; }
+done
+echo "[2/5] pacotes OK (Ubuntu + PPA Hyprland)."
 
 echo "[3/5] FoxOS: desktop + foxctl ..."
 mkdir -p "$CHROOT/etc/skel/.config" "$CHROOT/usr/local/bin"
@@ -75,6 +130,29 @@ cp "$ROOT/benchmarks/fox-bench" "$CHROOT/usr/local/bin/fox-bench"
 chmod +x "$CHROOT/usr/local/bin/fox-bench" "$CHROOT/usr/share/foxos/desktop/hyprglass/install-hyprglass.sh"
 cp "$ROOT/desktop/hyprland/hyprland.conf" "$CHROOT/etc/skel/.config/hypr/hyprland.conf"
 cp "$ROOT/hardware/lenovo-loq/ryzen.md" "$CHROOT/usr/share/foxos/ryzen.md" 2>/dev/null || true
+# Dock nwg-dock-hyprland: NAO existe pacote no Ubuntu 24.04 (so
+# Arch/openSUSE; o upstream instala compilando do fonte: Go + gtk3 +
+# gtk-layer-shell). Compila no HOST (precisa de `go`) e copia so o
+# binario para o chroot — o toolchain Go nao entra na ISO.
+# Sem Go (ou se o build falhar), o dock fica ausente e o build
+# CONTINUA com aviso: Waybar + wofi continuam funcionando, e o
+# exec-once do dock no hyprland.conf apenas nao encontra o binario.
+# No GitHub Actions o workflow instala golang-go no runner antes.
+if command -v go >/dev/null 2>&1; then
+  if [ ! -x "$WORK/nwg-dock-hyprland/nwg-dock-hyprland" ]; then
+    echo "[3/5] dock: compilando nwg-dock-hyprland do fonte ..."
+    rm -rf "$WORK/nwg-dock-hyprland"
+    git clone --depth 1 https://github.com/nwg-piotr/nwg-dock-hyprland.git "$WORK/nwg-dock-hyprland" 2>/dev/null || true
+    (cd "$WORK/nwg-dock-hyprland" && make get >/dev/null 2>&1; make build) 2>/dev/null || echo "AVISO: build do nwg-dock-hyprland falhou — ISO sem dock."
+  fi
+  if [ -x "$WORK/nwg-dock-hyprland/nwg-dock-hyprland" ]; then
+    cp "$WORK/nwg-dock-hyprland/nwg-dock-hyprland" "$CHROOT/usr/local/bin/nwg-dock-hyprland"
+    echo "[3/5] dock: nwg-dock-hyprland instalado no chroot."
+  fi
+else
+  echo "AVISO: 'go' nao encontrado no host — ISO sem o dock nwg-dock-hyprland."
+  echo "Instale golang-go e rode o build de novo, ou instale o dock depois (ver desktop/dock/README.md)."
+fi
 echo 'foxos' > "$CHROOT/etc/hostname"
 
 echo "[4/5] squashfs ..."
