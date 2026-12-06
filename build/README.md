@@ -28,15 +28,31 @@ ver [`docs/ISO-RELEASES.md`](../docs/ISO-RELEASES.md) e o workflow
 
 ## Pacotes
 
-Ver `packages.txt`. Grupos: kernel/firmware, Wayland/Hyprland, NVIDIA, rede, ferramentas do `foxctl` (`brightnessctl`, `upower`, `tlp`, `lm-sensors`).
+Ver `packages.txt` (só Ubuntu: main/universe/restricted) e
+`packages-ppa.txt` (PPA `cppiber/hyprland`: hyprland, hyprlock,
+hypridle, hyprpaper, hyprpolkitagent, `xdg-desktop-portal-hyprland`).
+O `build-iso.sh` habilita os 4 componentes do Ubuntu dentro do
+chroot e adiciona o PPA antes de instalar — o debootstrap sozinho
+só cria sources com `main`, e foi isso que quebrou o build no
+Actions em 2026-12-06 (ver `docs/ISO-RELEASES.md`).
+
+Pacotes que **não** vão na lista (e por quê): `lupin-casper`
+(removido do arquivo do Ubuntu, LP #1960457 — usar só `casper`) e
+`nwg-dock-hyprland` (sem pacote no Ubuntu; compilado do fonte no
+host se o `go` existir, senão a ISO sai sem dock, com aviso).
+`polkit-kde-agent-1` foi trocado por `policykit-1-gnome`, que é o
+agente que o `hyprland.conf` realmente executa.
 
 ## Testar
 
 ```bash
 make check
-sudo ./build/build-iso.sh        # precisa de root + rede; demora 20-60 min
+sudo ./build/validate-packages.sh   # so o passo do chroot (sem ISO)
+sudo ./build/build-iso.sh           # precisa de root + rede; demora 20-60 min
 make vm
 ```
+
+## Limitações da v0.2
 
 ## Limitações da v0.2
 
