@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # foxctl — CLI de gerenciamento do FoxOS / Lenovo LOQ
 # Uso: foxctl <comando> [args] [--dry-run]
-#   status | gpu [hybrid|integrated|nvidia|status] | fan [auto|quiet|performance|status]
-#   power [balanced|performance|powersave|status] | brightness [0-100|status]
-#   battery | drivers | update | doctor
-# v0.1: status/battery/drivers leem o hardware real; troca de GPU usa prime-select
-# quando disponivel; ventoinha real via ACPI Lenovo = fase 2 (ver docs/GPU.md).
+#   status | gpu [hybrid|integrated|nvidia|status] | fan [auto|quiet|balanced|performance|status|probe]
+#   run [--gpu|--igpu] <comando...> | power [balanced|performance|powersave|status]
+#   brightness [0-100|status] | battery | drivers | update | doctor
+# v0.2: fan status/probe leem RPM/temperaturas reais via hwmon quando algum
+# driver expuser (ex.: yogafan); controle de ventoinha e indireto, via
+# power-profiles-daemon — nao existe curva EC manual no kernel padrao
+# (ver docs/FAN.md). run --gpu faz PRIME offload por app.
 set -uo pipefail
 DRY_RUN=0; [ "${FOXCTL_DRY_RUN:-0}" = 1 ] && DRY_RUN=1
 for a in "$@"; do [ "$a" = "--dry-run" ] && DRY_RUN=1; done
@@ -17,7 +19,7 @@ need_root() { [ "$(id -u)" = 0 ] || [ "$DRY_RUN" = 1 ] || die "precisa de root/s
 cmd="${1:-help}"
 case "$cmd" in
 help|--help|-h)
-  sed -n '2,9p' "$0"; echo; echo "Comandos: status gpu fan power brightness battery drivers update doctor";;
+  sed -n '2,10p' "$0"; echo; echo "Comandos: status gpu fan run power brightness battery drivers update doctor";;
 status)
   echo "== FoxOS / LOQ =="
   grep -m1 'Model' /proc/cpuinfo 2>/dev/null || true
@@ -49,18 +51,77 @@ fan)
   mode="${2:-status}"
   case "$mode" in
     status)
-      echo "Ventoinha: controle via BIOS/EC do LOQ na v0.1 (ACPI Lenovo = fase 2)."
-      sensors 2>/dev/null | grep -i fan || echo "sem leitura de RPM (lm-sensors)"
+      echo "== Ventoinha (leitura real quando houver hwmon) =="
+      found=0
+      for hw in /sys/class/hwmon/hwmon*/; do
+        [ -d "$hw" ] || continue
+        name="$(cat "$hw/name" 2>/dev/null || echo '?')"
+        for fanf in "$hw"fan*_input; do
+          [ -r "$fanf" ] || continue
+          found=1
+          echo "  $name $(basename "$fanf"): $(cat "$fanf") RPM"
+        done
+      done
+      [ "$found" = 1 ] || echo "  sem leitura de RPM: nenhum hwmon expoe fan*_input (normal no LOQ com kernel padrao — ver docs/FAN.md)"
+      if command -v lsmod >/dev/null 2>&1; then
+        mods="$(lsmod 2>/dev/null | grep -i -E 'yogafan|legion|ideapad' | awk '{print $1}' | tr '\n' ' ')"
+        echo "  modulos Lenovo carregados: ${mods:-nenhum}"
+      fi
+      echo "  temperaturas:"
+      for tz in /sys/class/thermal/thermal_zone*/temp; do
+        [ -r "$tz" ] || continue
+        echo "    $(basename "$(dirname "$tz")"): $(( $(cat "$tz") / 1000 )) C"
+      done
+      sensors 2>/dev/null | grep -i -m5 'temp\|fan' || echo "  (lm-sensors sem leitura)"
+      echo "  perfil de energia atual: $(powerprofilesctl get 2>/dev/null || echo 'power-profiles-daemon ausente')"
+      echo "  Nota: no LOQ o EC decide a ventoinha; foxctl fan so muda o perfil de energia (indireto)."
       ;;
-    auto|quiet|performance)
+    probe)
+      echo "== foxctl fan probe (para diagnostico) =="
+      echo "-- hwmon:"; ls -d /sys/class/hwmon/hwmon* 2>/dev/null || echo "  nenhum hwmon"
+      for hw in /sys/class/hwmon/hwmon*/; do
+        [ -d "$hw" ] || continue
+        echo "  $hw name=$(cat "$hw/name" 2>/dev/null || echo '?')"
+        ls "$hw" 2>/dev/null | grep -E '^(fan|pwm|temp)' | sed 's/^/    /' || true
+      done
+      echo "-- thermal zones:"; for tz in /sys/class/thermal/thermal_zone*/; do
+        [ -d "$tz" ] || continue
+        echo "  $(basename "$tz"): type=$(cat "$tz/type" 2>/dev/null) temp=$(( $(cat "$tz/temp" 2>/dev/null || echo 0) / 1000 )) C"
+      done
+      echo "-- modulos:"; lsmod 2>/dev/null | grep -i -E 'yogafan|legion|ideapad|ec_sys' || echo "  nenhum modulo Lenovo/EC carregado"
+      echo "-- DMI:"; echo "  vendor=$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null) product=$(cat /sys/class/dmi/id/product_name 2>/dev/null) family=$(cat /sys/class/dmi/id/product_family 2>/dev/null)"
+      ;;
+    auto|quiet|balanced|performance)
       need_root fan
-      echo "Perfil '$mode' registrado (v0.1: aplicado via power-profiles-daemon; fan curve EC = fase 2)."
+      # Controle INDIRETO e honesto: nao existe curva EC manual no kernel
+      # padrao do LOQ (ver docs/FAN.md). O perfil de energia muda o
+      # comportamento termico do firmware, que decide a ventoinha.
+      if [ "$mode" = performance ]; then prof=performance;
+      elif [ "$mode" = quiet ]; then prof=power-saver;
+      else prof=balanced; fi
+      echo "Perfil de ventoinha '$mode' -> power-profiles-daemon: $prof (controle indireto via firmware; curva manual nao existe no kernel padrao)."
       if command -v powerprofilesctl >/dev/null; then
-        if [ "$mode" = performance ]; then run sudo powerprofilesctl set performance; else run sudo powerprofilesctl set balanced; fi
+        run sudo powerprofilesctl set "$prof"
+      else
+        die "power-profiles-daemon nao instalado"
       fi
       ;;
-    *) die "fan: use auto|quiet|performance|status";;
+    *) die "fan: use auto|quiet|balanced|performance|status|probe";;
   esac;;
+run)
+  mode="${2:-}"
+  [ "$mode" = "--gpu" ] || [ "$mode" = "--igpu" ] || die "run: use foxctl run --gpu <comando...> | foxctl run --igpu <comando...>"
+  [ "$#" -ge 3 ] || die "run: informe o comando (ex.: foxctl run --gpu glxgears)"
+  shift 2
+  if [ "$mode" = "--gpu" ]; then
+    if ! command -v nvidia-smi >/dev/null 2>&1 && ! lspci -nn 2>/dev/null | grep -qi nvidia; then
+      die "run --gpu: NVIDIA nao detectada (driver ausente, VMD ligado no BIOS, ou GPU desligada?)"
+    fi
+    echo "PRIME offload NVIDIA: $*"
+    __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia __VK_LAYER_NV_optimus=NVIDIA_only exec "$@"
+  else
+    exec "$@"
+  fi;;
 power)
   mode="${2:-status}"
   case "$mode" in
@@ -91,6 +152,9 @@ doctor)
   for t in prime-select nvidia-smi brightnessctl upower powerprofilesctl sensors; do
     command -v "$t" >/dev/null && echo "OK   $t" || echo "FALTA $t"
   done
+  fan_found=0
+  for hw in /sys/class/hwmon/hwmon*/fan*_input; do [ -r "$hw" ] && fan_found=1; done
+  [ "$fan_found" = 1 ] && echo "OK   leitura de RPM da ventoinha (hwmon)" || echo "AVISO sem leitura de RPM (hwmon) — esperado no LOQ padrao (docs/FAN.md)"
   if grep -qi lenovo /sys/class/dmi/id/sys_vendor 2>/dev/null; then
     echo "OK   Lenovo detectado: $(cat /sys/class/dmi/id/product_name 2>/dev/null)"
   else
