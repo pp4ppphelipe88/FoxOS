@@ -33,3 +33,7 @@ casper lupin-casper
 calamares
 # Energia (power-profiles-daemon e o que o foxctl fan usa)
 power-profiles-daemon
+# Fox Store / Centro de Controle / OTA (v0.3)
+flatpak
+python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
+timeshift btrfs-progs
