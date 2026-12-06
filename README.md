@@ -1,9 +1,9 @@
 # 🦊 FoxOS
 
 **FoxOS é uma distribuição Linux inspirada no macOS, otimizada para notebooks Lenovo LOQ.**
-Versão atual: **v0.2 — instalador Calamares, ventoinha real via hwmon, PRIME offload por app e genie-like** (projeto real e estruturado, ainda não é um SO completo pronto para uso diário).
+Versão atual: **v0.3 — Fox Store, Centro de Controle gráfico e OTA com snapshots** (projeto real e estruturado, ainda não é um SO completo pronto para uso diário).
 
-> ⚠️ Honestidade de v0.2: isto é a fundação — base, build da ISO, desktop, animações e ferramentas de gerenciamento do LOQ. A ISO gerada pelo `build/build-iso.sh` é uma imagem live funcional em VM, agora com o instalador Calamares incluído — mas a instalação completa ainda não foi testada em VM nem em hardware real, e a ventoinha não tem curva manual (o kernel padrão não expõe controle EC do LOQ; ver `docs/FAN.md`). Loja de apps e testes em hardware real estão no roadmap da fase 3.
+> ⚠️ Honestidade de v0.3: isto é a fundação — base, build da ISO, desktop, animações, loja, centro de controle e OTA. A ISO gerada pelo `build/build-iso.sh` é uma imagem live funcional em VM, com o instalador Calamares incluído — mas a instalação completa, a Fox Store, o Centro de Controle e o rollback OTA ainda não foram testados em VM nem em hardware real, e a ventoinha não tem curva manual (o kernel padrão não expõe controle EC do LOQ; ver `docs/FAN.md`). Testes em hardware real continuam pendentes.
 
 ## Visão
 
@@ -46,8 +46,11 @@ FoxOS/
 │   ├── launchpad/         # grade de apps estilo Launchpad
 │   └── scripts/           # minimize.sh (genie-like), install-desktop.sh
 ├── foxctl/                # CLI de gerenciamento do sistema/LOQ
+├── store/                 # Fox Store: catalog.json, foxstore (CLI), fox-store.py (GTK)
+├── control-center/        # Centro de Controle gráfico (GTK/libadwaita)
+├── ota/                   # fox-ota: atualização com snapshot (timeshift/snapper)
 ├── hardware/lenovo-loq/   # detecção, udev rules, modprobe, notas de hardware
-├── docs/                  # ROADMAP.md, ANIMATIONS.md, GPU.md, FAN.md, TESTING-LOQ.md
+├── docs/                  # ROADMAP.md, ANIMATIONS.md, GPU.md, FAN.md, TESTING-LOQ.md, STORE.md, CONTROL-CENTER.md, OTA.md
 └── Makefile               # make build | make vm | make check | make clean
 ```
 
@@ -59,7 +62,7 @@ Pré-requisitos (host Ubuntu/Debian): `debootstrap mksquashfs xorriso qemu-syste
 git clone https://github.com/pp4ppphelipe88/FoxOS.git
 cd FoxOS
 make check        # valida scripts (bash -n), YAML do Calamares e configs
-make build        # gera out/foxos-0.2-amd64.iso  (demora; precisa de sudo/rede)
+make build        # gera out/foxos-0.3-amd64.iso  (demora; precisa de sudo/rede)
 make vm           # boota a ISO no QEMU (8 GB RAM, KVM se disponível)
 make clean
 ```
@@ -81,13 +84,15 @@ Detalhes do build: ver [`build/README.md`](build/README.md).
 | `foxctl` (GPU, ventoinha, energia, brilho, bateria, drivers, update, run) | `status`/`battery`/`drivers` leem o hardware real; `fan status`/`probe` leem RPM/temperaturas reais via hwmon quando houver driver; `run --gpu` faz PRIME offload por app; perfis de ventoinha são indiretos (power-profiles-daemon) — ver `docs/FAN.md` |
 | Detecção e udev do LOQ | Scripts e rules reais; testar no hardware |
 | Testes em hardware LOQ real | Checklist documentado em `docs/TESTING-LOQ.md` — **nenhum teste executado ainda** |
-| Fox Store, centro de controle gráfico | Fase 3 — não existe ainda |
+| Fox Store (17 apps, apt/Flathub/web apps) | Funcional (CLI + GUI); **instalação real de apps ainda não testada** — ver `docs/STORE.md` |
+| Centro de Controle gráfico | Páginas Wi-Fi/Bluetooth/Tela/Som/Energia/GPU/Ventoinha/Atualizações; **GUI ainda não testada** — ver `docs/CONTROL-CENTER.md` |
+| OTA + snapshots | `fox-ota check/update/snapshot/list/rollback` funcionais em dry-run; **rollback nunca testado** — ver `docs/OTA.md` |
 
 ## Roadmap
 
 - **Fase 1 — v0.1:** base Ubuntu, ISO live, Hyprland + animações, `foxctl` básico, suporte LOQ 15IAX9E.
 - **Fase 2 — v0.2 (esta):** instalador Calamares, `foxctl fan` com leitura real via hwmon (+ `probe`), `foxctl run --gpu` (PRIME offload por app), minimizar genie-like no Hyprland, checklist de testes no LOQ real. Curva de ventoinha manual **não** existe no kernel padrão (ver `docs/FAN.md`); testes em hardware ainda não executados.
-- **Fase 3 — v0.3:** Fox Store, centro de controle gráfico, temas, atualizações OTA, suporte a mais modelos LOQ (Ryzen) e testes de bateria/jogos.
+- **Fase 3 — v0.3 (esta):** Fox Store, centro de controle gráfico, OTA + snapshots (timeshift/snapper). Temas, suporte a mais modelos LOQ (Ryzen) e testes de bateria/jogos ficam para a fase 4.
 
 Ver [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
