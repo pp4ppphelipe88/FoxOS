@@ -119,11 +119,45 @@ chroot "$CHROOT" apt-get install -y --no-install-recommends $(grep -v '^#' "$CHR
 # shellcheck disable=SC2046
 chroot "$CHROOT" apt-get install -y --no-install-recommends $(grep -v '^#' "$CHROOT/tmp/packages-ppa.txt" | grep -v '^$')
 chroot "$CHROOT" apt-get clean
-# 4) Verificacao: os binarios-chave tem que existir no chroot. Falhar
-#    aqui (com o nome do binario) e melhor do que gerar uma ISO sem desktop.
-for b in hyprland waybar wofi kitty hyprpaper hyprlock calamares flatpak; do
-  chroot "$CHROOT" command -v "$b" >/dev/null 2>&1 || { echo "ERRO: '$b' nao foi instalado no chroot."; exit 1; }
-done
+# 4) Verificacao: os PACOTES-chave tem que estar instalados e os
+#    BINARIOS-chave tem que existir no chroot. Falhar aqui e melhor
+#    do que gerar uma ISO sem desktop.
+#    Pacote e binario nem sempre tem o mesmo nome — e o que quebrou o
+#    build em 2026-12-06 (3): o pacote `hyprland` 0.57.2-1ppa3 do PPA
+#    instala o binario `Hyprland` (H maiusculo); o loop antigo fazia
+#    `command -v hyprland` e falhava mesmo com o pacote instalado
+#    (o log do Actions mostra "Setting up hyprland (0.57.2-1ppa3) ..."
+#    e, logo depois, "ERRO: 'hyprland' nao foi instalado no chroot").
+#    Por isso a checagem testa o PACOTE (dpkg-query) E o binario com
+#    o nome real dele. Os demais binarios sao todos minusculos
+#    (waybar, wofi, kitty, hyprpaper, hyprlock, hypridle, calamares,
+#    flatpak) — conferidos contra os pacotes; so o Hyprland destoa.
+verify_pkg() {
+  local pkg="$1" bin="${2:-$1}"
+  chroot "$CHROOT" dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q "install ok installed" \
+    || { echo "ERRO: pacote '$pkg' nao foi instalado no chroot."; exit 1; }
+  chroot "$CHROOT" command -v "$bin" >/dev/null 2>&1 \
+    || { echo "ERRO: binario '$bin' (pacote '$pkg') nao encontrado no chroot."; exit 1; }
+}
+verify_pkg hyprland Hyprland
+verify_pkg waybar
+verify_pkg wofi
+verify_pkg kitty
+verify_pkg hyprpaper
+verify_pkg hyprlock
+verify_pkg hypridle
+verify_pkg calamares
+verify_pkg flatpak
+# AVISO (nao falha o build): corrigir a checagem NAO basta para o
+# desktop subir certo. O Hyprland 0.57 removeu o formato hyprland.conf
+# (hyprlang) — so Lua (hyprland.lua). O hyprland.conf do FoxOS ainda e
+# hyprlang, entao o Hyprland 0.57 vai IGNORA-LO e subir com a config
+# padrao dele: sem waybar/dock no exec-once, sem os atalhos e sem o
+# tema do FoxOS. A migracao para hyprland.lua e trabalho pendente —
+# ver docs/ISO-RELEASES.md ("Falha 2026-12-06 (3)").
+HYPR_VERSION="$(chroot "$CHROOT" dpkg-query -W -f='${Version}' hyprland 2>/dev/null || echo "?")"
+echo "AVISO: Hyprland $HYPR_VERSION no chroot — .conf (hyprlang) nao e mais lido pelo Hyprland 0.57+."
+echo "AVISO: migre desktop/hyprland/hyprland.conf para hyprland.lua antes do primeiro boot grafico (docs/ISO-RELEASES.md)."
 # NVIDIA: o modulo pre-compilado tem que existir e NENHUM DKMS da
 # NVIDIA pode ter sido instalado — e o que quebrou o build de 2026-12-06.
 find "$CHROOT/lib/modules" -name 'nvidia.ko*' -print -quit | grep -q . \
