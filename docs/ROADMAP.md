@@ -25,12 +25,29 @@
       do notebook físico**; nenhum teste foi afirmado como feito
 - [ ] Tema claro/escuro, papéis de parede, ícones próprios (raposa)
 
-## Fase 3 — v0.3
-- [ ] Fox Store (apps .deb/Flatpak)
-- [ ] Centro de Controle gráfico (GTK) espelhando o `foxctl`
-- [ ] Atualizações OTA + snapshots (btrfs/timeshift)
+## Fase 3 — v0.3 (esta entrega)
+- [x] Fox Store — `store/` (catálogo de 17 apps, backend `foxstore` sobre
+      apt/Flathub/web apps, GUI GTK4/libadwaita). **Sem repositório
+      próprio de pacotes** — ver `docs/STORE.md`. Instalação real de apps
+      **ainda não testada** (só listagem/busca/dry-run no sandbox).
+- [x] Centro de Controle gráfico (GTK/libadwaita) espelhando o `foxctl` —
+      `control-center/` (Wi-Fi, Bluetooth, Tela, Som, Energia, GPU,
+      Ventoinha, Atualizações). GUI **ainda não testada** (sem GTK no
+      sandbox; só `py_compile`). Ver `docs/CONTROL-CENTER.md`.
+- [x] Atualizações OTA + snapshots — `ota/fox-ota` (check/update/snapshot/
+      list/rollback/status; timeshift/rsync padrão, snapper em btrfs).
+      Rollback via snapper **não automatizado**. Rollback **nunca testado**
+      — testar numa VM antes do LOQ. Ver `docs/OTA.md`.
+- [x] `foxctl` integrado: `foxctl store`, `foxctl control-center`,
+      `foxctl ota`; `doctor` agora checa foxstore/fox-ota/flatpak/timeshift.
+- [x] Build da ISO v0.3 inclui Store, Centro de Controle e OTA.
+
+## Fase 4 — v0.4 (próxima)
 - [ ] Suporte LOQ Ryzen (Gaming 3i AMD) e mais telas (120/144 Hz)
 - [ ] Benchmarks: bateria em uso leve, FPS em jogos, tempo de boot
+- [ ] Tema claro/escuro, papéis de parede, ícones próprios (raposa)
 - [ ] Genie com deformação real (plugin de compositor próprio — investigar)
 - [ ] Curva de ventoinha manual, se o `yogafan` entrar no kernel ou o
       LenovoLegionLinux for validado no 15IAX9E
+- [ ] Testes em hardware LOQ real (15IAX9E) executados — **pendente, precisa
+      do notebook físico**; nenhum teste foi afirmado como feito
