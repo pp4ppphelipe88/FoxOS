@@ -1,0 +1,114 @@
+name: build-iso
+
+# Gera a ISO do FoxOS e publica como Release no GitHub.
+#
+# Disparo:
+#   - push de tag v* (ex.: v0.4.1) — a release usa a propria tag;
+#   - manual: Actions > build-iso > Run workflow, informando a tag.
+#
+# ATENCAO — limites do runner gratuito (ubuntu-24.04):
+#   - o build baixa ~4-6 GB (debootstrap + pacotes + NVIDIA) e leva
+#     20-60 min; o job tem timeout de 6 h e o plano free tem 2.000 min/mes;
+#   - o disco do runner e curto (~14 GB livres): o workflow remove caches
+#     de ferramentas antes do build;
+#   - a ISO precisa ter MENOS de 2 GiB: o GitHub nao aceita asset de
+#     release maior que isso. O workflow verifica o tamanho e falha com
+#     mensagem clara se passar (ver docs/ISO-RELEASES.md).
+# Alternativa: build local (sudo make build) + upload manual da ISO
+# na pagina de Releases. Ver docs/ISO-RELEASES.md.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag da release a criar (ex.: v0.4.1)"
+        required: true
+        type: string
+      prerelease:
+        description: "Marcar como pre-release"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build ISO + release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      FOXOS_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Liberar espaco em disco
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet /opt/hostedtoolcache \
+            /usr/local/lib/android /opt/az 2>/dev/null || true
+          sudo apt-get clean
+          df -h
+
+      - name: Instalar dependencias do build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y debootstrap squashfs-tools xorriso \
+            grub-common grub-pc-bin grub-efi-amd64-bin mtools dosfstools \
+            python3-yaml
+
+      - name: Validar o projeto (make check)
+        run: make check
+
+      - name: Build da ISO
+        # O script precisa de root (debootstrap/chroot) e usa
+        # FOXOS_VERSION (tag v* sem o "v") para nomear a ISO.
+        run: sudo -E ./build/build-iso.sh
+
+      - name: Checksum + listar artefatos
+        run: |
+          ls -lh out/
+          (cd out && sha256sum *.iso > SHA256SUMS)
+          cat out/SHA256SUMS
+
+      - name: Upload da ISO como artefato (backup)
+        uses: actions/upload-artifact@v4
+        with:
+          name: foxos-iso
+          path: out/
+          retention-days: 7
+
+      - name: Verificar tamanho (limite de 2 GiB por asset de release)
+        run: |
+          python3 - <<'PY'
+          import glob, os, sys
+          for f in glob.glob("out/*.iso"):
+              size = os.path.getsize(f)
+              print(f"{f}: {size / (1024**3):.2f} GiB")
+              if size >= 2 * 1024**3:
+                  print("ERRO: ISO maior que 2 GiB — o GitHub nao aceita "
+                        "esse arquivo como asset de release.")
+                  print("Veja docs/ISO-RELEASES.md (secao 'ISO maior que 2 GiB').")
+                  sys.exit(1)
+          PY
+
+      - name: Publicar release
+        # softprops/action-gh-release: cria/atualiza a release da tag,
+        # envia os arquivos e gera as notas automaticamente.
+        # Escolha: um unico passo, bem mantido, sem precisar autenticar
+        # o gh CLI manualmente. Alternativa equivalente: `gh release
+        # create "$FOXOS_VERSION" out/*.iso` (o gh ja vem no runner).
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.FOXOS_VERSION }}
+          name: FoxOS ${{ env.FOXOS_VERSION }}
+          generate_release_notes: true
+          prerelease: ${{ inputs.prerelease || false }}
+          files: |
+            out/*.iso
+            out/SHA256SUMS
