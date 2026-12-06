@@ -1,0 +1,20 @@
+# Build da ISO
+out/
+build/chroot/
+build/work/
+*.iso
+*.squashfs
+*.img
+*.qcow2
+
+# Sistema / editor
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.idea/
+.vscode/
+
+# Python / node (ferramentas futuras)
+__pycache__/
+node_modules/
