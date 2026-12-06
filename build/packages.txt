@@ -1,4 +1,4 @@
-# FoxOS v0.1 — pacotes da ISO (Ubuntu 24.04 noble)
+# FoxOS v0.2 — pacotes da ISO (Ubuntu 24.04 noble)
 # Kernel / boot
 linux-image-generic
 linux-headers-generic
@@ -29,4 +29,7 @@ brightnessctl upower tlp lm-sensors
 pciutils usbutils curl git vim
 # Live
 casper lupin-casper
-ubiquity-frontend-gtk
+# Instalador grafico (v0.2)
+calamares
+# Energia (power-profiles-daemon e o que o foxctl fan usa)
+power-profiles-daemon
