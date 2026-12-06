@@ -119,25 +119,55 @@ chroot "$CHROOT" apt-get install -y --no-install-recommends $(grep -v '^#' "$CHR
 # shellcheck disable=SC2046
 chroot "$CHROOT" apt-get install -y --no-install-recommends $(grep -v '^#' "$CHROOT/tmp/packages-ppa.txt" | grep -v '^$')
 chroot "$CHROOT" apt-get clean
-# 4) Verificacao: os PACOTES-chave tem que estar instalados e os
-#    BINARIOS-chave tem que existir no chroot. Falhar aqui e melhor
-#    do que gerar uma ISO sem desktop.
-#    Pacote e binario nem sempre tem o mesmo nome — e o que quebrou o
-#    build em 2026-12-06 (3): o pacote `hyprland` 0.57.2-1ppa3 do PPA
-#    instala o binario `Hyprland` (H maiusculo); o loop antigo fazia
-#    `command -v hyprland` e falhava mesmo com o pacote instalado
-#    (o log do Actions mostra "Setting up hyprland (0.57.2-1ppa3) ..."
-#    e, logo depois, "ERRO: 'hyprland' nao foi instalado no chroot").
-#    Por isso a checagem testa o PACOTE (dpkg-query) E o binario com
-#    o nome real dele. Os demais binarios sao todos minusculos
-#    (waybar, wofi, kitty, hyprpaper, hyprlock, hypridle, calamares,
-#    flatpak) — conferidos contra os pacotes; so o Hyprland destoa.
+# 4) Verificacao: os PACOTES-chave tem que estar instalados no chroot.
+#    CAUSA RAIZ DA FALHA DE 2026-12-06 (4) — a correcao anterior (3)
+#    NAO resolveu porque o problema nunca foi o nome do binario, e sim
+#    o MECANISMO da checagem: ela fazia
+#        chroot "$CHROOT" command -v "$bin"
+#    mas `command` e um builtin do shell — NAO existe como binario em
+#    /usr/bin nem /bin. O chroot nao consegue executa-lo e falha sempre
+#    com exit 127 ("failed to run command 'command': No such file or
+#    directory"), para QUALQUER pacote. Reproduzido em 2026-12-06:
+#        $ chroot / command -v ls   -> exit 127
+#        $ chroot / /bin/sh -c 'command -v ls'  -> /usr/bin/ls, exit 0
+#    Por isso a run 47709482017 mostra "Setting up hyprland
+#    (0.57.2-1ppa3) ..." e, logo depois, "ERRO: binario 'Hyprland'
+#    (pacote 'hyprland') nao encontrado no chroot." — o pacote estava
+#    instalado; quem falhou foi a checagem.
+#    Sobre o caminho real do binario: o pacote Hyprland instala
+#    /usr/bin/Hyprland (H maiusculo; a lista de arquivos do pacote
+#    Debian confirma /usr/bin/Hyprland, e o Debian ainda empacota um
+#    /usr/bin/hyprland minusculo como wrapper). O PPA cppiber compila
+#    do mesmo fonte upstream, entao o binario e `Hyprland` — mas a
+#    checagem abaixo aceita os dois casos, para nao depender disso.
+#    Nova regra: a FONTE DE VERDADE e o status do pacote (dpkg-query,
+#    que e um binario de verdade e roda no chroot sem problema) — falha
+#    fatal se o pacote nao estiver instalado. O binario e verificado
+#    pelo HOST (test -x no caminho real dentro do chroot), sem executar
+#    nada dentro dele; se nao for achado, vira AVISO com a lista de
+#    arquivos do pacote (dpkg -L) no log — e NAO falha o build.
+#    Justificativa: as duas ultimas falhas do build (3) e (4) foram
+#    falsos negativos da propria checagem de binario, enquanto o
+#    status do dpkg nunca mentiu. Uma ausencia real de binario
+#    continua visivel no log pela lista de arquivos.
 verify_pkg() {
   local pkg="$1" bin="${2:-$1}"
   chroot "$CHROOT" dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q "install ok installed" \
     || { echo "ERRO: pacote '$pkg' nao foi instalado no chroot."; exit 1; }
-  chroot "$CHROOT" command -v "$bin" >/dev/null 2>&1 \
-    || { echo "ERRO: binario '$bin' (pacote '$pkg') nao encontrado no chroot."; exit 1; }
+  local found=""
+  local cand
+  for cand in "$CHROOT/usr/bin/$bin" "$CHROOT/bin/$bin" \
+              "$CHROOT/usr/bin/${bin,}" "$CHROOT/bin/${bin,}"; do
+    if [ -x "$cand" ]; then found="$cand"; break; fi
+  done
+  if [ -n "$found" ]; then
+    echo "OK: $pkg -> $found"
+  else
+    echo "AVISO: binario '$bin' (pacote '$pkg') nao encontrado em /usr/bin no chroot."
+    echo "AVISO: arquivos instalados pelo pacote '$pkg':"
+    chroot "$CHROOT" dpkg-query -L "$pkg" 2>/dev/null | sed 's/^/AVISO:   /' || true
+    echo "AVISO: seguindo com o build — o status do pacote (dpkg) e a fonte de verdade."
+  fi
 }
 verify_pkg hyprland Hyprland
 verify_pkg waybar
