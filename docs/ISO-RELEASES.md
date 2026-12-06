@@ -90,7 +90,7 @@ o índice completo foi baixado e cada nome foi buscado nele. Resultado:
 | nvidia-driver-550 | restricted | 550.163.01 (updates/security) |
 | nvidia-prime, nvidia-settings | main | 0.8.17.2 / 510.47.03-0ubuntu4.24.04.1 (updates) |
 | network-manager, bluez, pipewire, pipewire-pulse, wireplumber | main | 1.46.0-1ubuntu2.9 / 5.72-0ubuntu5.8 / 1.0.5-1ubuntu3.3 / 0.4.17-1ubuntu4.1 (updates) |
-| upower, tlp | main | 1.90.3-1 / 1.6.1-1ubuntu1 |
+| upower | main | 1.90.3-1 |
 | lm-sensors | universe | 1:3.6.0-9build1 |
 | pciutils, usbutils, curl, git, vim | main | 1:3.10.0 / 1:017 / 8.5.0-2ubuntu10.16 / 1:2.43.0-1ubuntu7.5 / 2:9.1.0016-1ubuntu7.20 (updates) |
 | casper | main | 1.498 |
@@ -116,6 +116,16 @@ ocorrências nos `Packages` do noble): `hyprland`, `hyprlock`,
 `nwg-dock-hyprland`, `lupin-casper`, `swaync` (o nome; o binário vem
 do `sway-notification-center`) e `glmark2` (o nome; o binário de
 Wayland é o `glmark2-wayland`).
+
+**Conflito achado pela simulação (2026-12-06):** `tlp` e
+`power-profiles-daemon` não podem ser instalados juntos no noble —
+o `power-profiles-daemon` declara `Conflicts: tlp`. Os dois estavam
+na lista desde a v0.1/v0.2 e o `apt-get install -s` (simulação, sem
+baixar nada, com os índices reais do noble) falhou com
+`power-profiles-daemon : Conflicts: tlp`. O `tlp` foi removido da
+lista: o `foxctl` usa `powerprofilesctl` como gerenciador de energia
+desde a v0.2 (perfis de ventoinha/energia), e o `tlp-stat` era só um
+fallback no `foxctl power status`.
 
 O PPA `cppiber/hyprland` não foi verificado por índice apt local
 (não há como baixar o índice do PPA sem adicioná-lo): foi verificado
