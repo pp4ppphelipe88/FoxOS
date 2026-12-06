@@ -38,6 +38,45 @@ do dock não restaura a janela (o `nwg-dock-hyprland` não sabe do workspace
 especial). Genie com deformação real exigiria um plugin de compositor próprio
 ou outro compositor — fora do escopo da v0.2 e sem previsão no roadmap.
 
+## Atualização v0.4 — genie com deformação: existe, mas fora da base
+
+Pesquisado em 2026-12-06: genie com deformação **existe como plugin de
+terceiros**, não no Hyprland em si.
+
+- O plugin **`hyprglass`** (hyprnux/hyprglass) faz vidro líquido no
+  Hyprland e se instala com `hyprpm add https://github.com/hyprnux/hyprglass`.
+- O **genie (magic lamp)** vive num **fork** do hyprglass, usado pelo
+  rice `nothing-liquid` (github.com/shlok-shinde/nothing-liquid,
+  Hyprland 0.56): `src/Genie.cpp` + `genie.frag` (window transformer)
+  e comandos `hyprctl hyprglass minimize/restore`, com as janelas
+  esperando em `special:minimized`.
+- O `hyprdrive` (Omarchy) **não** tem genie — é só voo com escala+blur.
+
+**O que a v0.4 entrega:**
+
+- `desktop/hyprland/hyprglass/install-hyprglass.sh` — instala o fork
+  (clona o `nothing-liquid`, compila o submódulo hyprglass, carrega o
+  plugin). Aborta sem mexer no desktop se qualquer passo falhar.
+- `desktop/scripts/minimize.sh` — detecta o plugin (`hyprctl plugin
+  list | grep hyprglass`): se estiver carregado, usa
+  `hyprctl hyprglass minimize` (genie de verdade, em direção ao ícone);
+  se não, cai na aproximação slidefade da v0.2.
+
+**Limites honestos:**
+
+- Travado na versão: o fork mira o Hyprland 0.56; noutra versão, o
+  plugin fica pausado (não quebra nada, mas o genie não funciona).
+- Não está nos repositórios do Ubuntu 24.04 — é compilação do código-fonte.
+- **Hyprland 0.57 removeu o `hyprland.conf`** (só Lua a partir de
+  outubro/2026): quem atualizar para 0.57+ precisa migrar a config do
+  FoxOS para Lua antes de usar o plugin. Na base 24.04 isso não afeta
+  a v0.4. O 0.57 também trouxe janelas "wobbly" (deformação elástica
+  ao mover) — efeito diferente do genie, não é minimizar.
+- Clicar no ícone do dock para restaurar continua sem funcionar
+  (o `nwg-dock-hyprland` não sabe da janela minimizada).
+- **Nada disso foi testado no FoxOS** — só `bash -n` no sandbox.
+  Teste numa VM antes do LOQ (ver `desktop/hyprland/hyprglass/README.md`).
+
 ## O que NÃO existe (não inventado)
 
 - **Exposé com miniaturas ao vivo:** o atalho atual abre um workspace especial;
