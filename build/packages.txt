@@ -1,0 +1,32 @@
+# FoxOS v0.1 — pacotes da ISO (Ubuntu 24.04 noble)
+# Kernel / boot
+linux-image-generic
+linux-headers-generic
+grub-efi-amd64 grub-pc-bin
+initramfs-tools
+# Firmware LOQ (Wi-Fi/Bluetooth/NVMe)
+linux-firmware
+firmware-sof-signed
+# Wayland / Hyprland
+hyprland
+waybar
+wofi
+nwg-dock-hyprland
+swaync
+hyprlock hypridle
+kitty
+polkit-kde-agent-1
+xdg-desktop-portal-hyprland
+# NVIDIA (RTX 3050) — driver proprietario + PRIME
+nvidia-driver-550
+nvidia-prime
+nvidia-settings
+# Rede / bluetooth / som
+network-manager
+bluez pipewire pipewire-pulse wireplumber
+# Ferramentas do foxctl
+brightnessctl upower tlp lm-sensors
+pciutils usbutils curl git vim
+# Live
+casper lupin-casper
+ubiquity-frontend-gtk
