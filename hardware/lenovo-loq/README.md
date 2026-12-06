@@ -7,7 +7,7 @@ Modelos-alvo: **LOQ-E / Essential / Gaming 3i**, incluindo o **LOQ 15IAX9E**.
 | Componente | Detalhe | Status no Linux |
 |---|---|---|
 | CPU | Intel Core i5-12450HX (Alder Lake-HX, 8C/12T) | Suportado (kernel 6.8+) |
-| GPU dGPU | NVIDIA RTX 3050 6 GB (device 0x25A2) | Driver proprietário 550 + PRIME |
+| GPU dGPU | NVIDIA RTX 3050 6 GB (device 0x25A2) | Driver proprietário 580 (módulos pré-compilados) + PRIME |
 | GPU iGPU | Intel UHD (Alder Lake-S/HX) | `i915`, Wayland OK |
 | RAM | 16 GB DDR5 | OK |
 | SSD | 512 GB NVMe | OK |
