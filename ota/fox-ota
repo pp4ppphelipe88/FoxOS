@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# fox-ota — atualizacao OTA do FoxOS com snapshot antes (v0.3)
+# Uso: fox-ota <comando> [--dry-run] [--no-snapshot]
+#   check | update | snapshot | list | rollback <id|nome> | status | version
+#
+# Como funciona (honesto):
+# - "OTA" aqui = atualizacao do sistema via apt + flatpak, depois de criar
+#   um snapshot com timeshift. Nao ha servidor proprio de OTA nem imagem
+#   diferencial: a versao do FoxOS (arquivo VERSION) so indica o conjunto
+#   de configs/scripts do repo; o check compara a VERSION local com a do
+#   GitHub e conta pacotes atualizaveis do apt.
+# - Snapshot padrao: timeshift em modo rsync (funciona em ext4, o layout
+#   padrao do instalador Calamares). Se a raiz for btrfs e o snapper
+#   estiver instalado, usa snapper. Rollback de rsync = timeshift --restore
+#   (restaura arquivos e exige reboot); nao e rollback de boot como no
+#   btrfs com subvolume @ — ver docs/OTA.md.
+set -uo pipefail
+DRY_RUN=0; NO_SNAP=0
+for a in "$@"; do
+  [ "$a" = "--dry-run" ] && DRY_RUN=1
+  [ "$a" = "--no-snapshot" ] && NO_SNAP=1
+done
+VERSION_FILE="${FOX_OTA_VERSION_FILE:-/usr/share/foxos/VERSION}"
+REMOTE_URL="${FOX_OTA_REMOTE:-https://raw.githubusercontent.com/pp4ppphelipe88/FoxOS/main/VERSION}"
+
+die() { echo "fox-ota: $*" >&2; exit 1; }
+run() { [ "$DRY_RUN" = 1 ] && { echo "[dry-run] $*"; return 0; }; "$@"; }
+need_root() { [ "$(id -u)" = 0 ] || [ "$DRY_RUN" = 1 ] || die "precisa de root/sudo para '$1'"; }
+
+local_version() { [ -r "$VERSION_FILE" ] && cat "$VERSION_FILE" | tr -d ' \n' || echo "desconhecida"; }
+
+remote_version() {
+  command -v curl >/dev/null || { echo "curl ausente"; return 1; }
+  curl -fsSL --max-time 15 "$REMOTE_URL" 2>/dev/null | tr -d ' \n' || echo "indisponivel"
+}
+
+apt_upgradable() {
+  apt-get -s upgrade 2>/dev/null | grep -c '^Inst ' || echo 0
+}
+
+snapshot_backend() {
+  if command -v timeshift >/dev/null; then echo timeshift; return 0; fi
+  if [ -d /.snapshots ] || { command -v snapper >/dev/null && findmnt -no FSTYPE / 2>/dev/null | grep -q btrfs; }; then
+    echo snapper; return 0
+  fi
+  echo none
+}
+
+cmd="${1:-help}"
+case "$cmd" in
+help|--help|-h)
+  sed -n '2,15p' "$0"; echo; echo "Comandos: check update snapshot list rollback <id> status version";;
+version) echo "FoxOS $(local_version)";;
+status)
+  echo "== FoxOS OTA =="
+  echo "versao local:  $(local_version)"
+  echo "versao remota: $(remote_version)"
+  echo "snapshot:      $(snapshot_backend)"
+  if command -v timeshift >/dev/null; then
+    timeshift --list 2>/dev/null | tail -5 || echo "  (sem snapshots listados)"
+  else
+    echo "  timeshift nao instalado — rode: sudo apt install timeshift"
+  fi
+  echo "pacotes atualizaveis (apt): $(apt_upgradable)"
+  ;;
+check)
+  lv="$(local_version)"; rv="$(remote_version)"
+  echo "versao local: $lv | versao remota (GitHub): $rv"
+  [ "$lv" != "$rv" ] && [ "$rv" != "indisponivel" ] && [ "$rv" != "curl ausente" ] \
+    && echo "Ha nova versao do FoxOS no GitHub — atualize o repo e rode fox-ota update." \
+    || echo "Versao do FoxOS em dia (ou remota indisponivel)."
+  echo "pacotes atualizaveis (apt): $(apt_upgradable)"
+  ;;
+snapshot)
+  need_root snapshot
+  if [ "$DRY_RUN" = 1 ]; then
+    echo "[dry-run] criaria snapshot via timeshift (rsync) ou snapper (btrfs), se instalado"
+    exit 0
+  fi
+  backend="$(snapshot_backend)"
+  case "$backend" in
+    timeshift)
+      echo "Criando snapshot (timeshift, rsync)..."
+      run sudo timeshift --create --comments "fox-ota $(date +%F_%H%M) v$(local_version)" --scripted
+      ;;
+    snapper)
+      echo "Criando snapshot (snapper, btrfs)..."
+      run sudo snapper -c root create --description "fox-ota $(date +%F_%H%M) v$(local_version)"
+      ;;
+    *) die "nenhum backend de snapshot: instale o timeshift (sudo apt install timeshift)";;
+  esac
+  echo "Snapshot criado. Verifique com: fox-ota list";;
+list)
+  backend="$(snapshot_backend)"
+  case "$backend" in
+    timeshift) timeshift --list 2>/dev/null || echo "sem snapshots (ou timeshift sem permissao)";;
+    snapper) snapper -c root list 2>/dev/null || echo "sem snapshots (snapper)";;
+    *) echo "nenhum backend de snapshot instalado (timeshift/snapper)";;
+  esac;;
+update)
+  need_root update
+  if [ "$NO_SNAP" = 0 ]; then
+    echo "== [1/3] snapshot antes de atualizar =="
+    if [ "$DRY_RUN" = 1 ]; then "$0" snapshot --dry-run || die "snapshot falhou"; else "$0" snapshot || die "snapshot falhou — atualizacao cancelada (use --no-snapshot para ignorar)"; fi
+  else
+    echo "== snapshot pulado (--no-snapshot) =="
+  fi
+  echo "== [2/3] apt update + dist-upgrade =="
+  run sudo apt-get update && run sudo apt-get dist-upgrade -y
+  echo "== [3/3] flatpak update =="
+  if command -v flatpak >/dev/null; then run flatpak update -y || echo "(flatpak update falhou — ver manualmente)"; else echo "(flatpak ausente — pulado)"; fi
+  echo "Atualizacao concluida. Reinicie se o kernel/drivers pedirem."
+  ;;
+rollback)
+  need_root rollback
+  snap="${2:-}"
+  [ -n "$snap" ] || die "uso: fox-ota rollback <id|nome do snapshot>  (veja: fox-ota list)"
+  backend="$(snapshot_backend)"
+  case "$backend" in
+    timeshift)
+      echo "Restaurando snapshot '$snap' com o timeshift. Isso reescreve arquivos do sistema."
+      echo "Depois da restauracao, REINICIE o notebook."
+      run sudo timeshift --restore --snapshot "$snap" --scripted
+      ;;
+    snapper)
+      echo "Rollback com snapper (btrfs): criando snapshot de undo e definindo padrao."
+      echo "Procedimento exato depende do layout de subvolumes — ver docs/OTA.md antes."
+      die "rollback via snapper nao automatizado na v0.3 (use snapper rollback manualmente)"
+      ;;
+    *) die "nenhum backend de snapshot instalado";;
+  esac;;
+*) die "comando desconhecido: $cmd (fox-ota help)";;
+esac
