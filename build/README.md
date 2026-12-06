@@ -1,4 +1,4 @@
-# Build da ISO — FoxOS v0.1
+# Build da ISO — FoxOS v0.2
 
 Base: **Ubuntu 24.04 LTS (`noble`) amd64**, montada com `debootstrap` + chroot.
 
@@ -6,7 +6,8 @@ Base: **Ubuntu 24.04 LTS (`noble`) amd64**, montada com `debootstrap` + chroot.
 
 1. `debootstrap --variant=minbase noble chroot/` — sistema mínimo.
 2. Dentro do chroot: instala kernel, `packages.txt`, drivers NVIDIA, firmware LOQ.
-3. Copia `desktop/` e `foxctl/` para dentro da imagem (`/etc/skel` + `/usr/local/bin`).
+3. Copia `desktop/`, `foxctl/` e `installer/` (Calamares) para dentro da imagem
+   (`/etc/skel` + `/usr/local/bin` + `/etc/calamares`).
 4. `mksquashfs` do chroot para `filesystem.squashfs`.
 5. Monta a ISO bootável (GRUB EFI + BIOS) com `xorriso` para `out/foxos-0.1-amd64.iso`.
 
@@ -22,8 +23,9 @@ sudo ./build/build-iso.sh        # precisa de root + rede; demora 20-60 min
 make vm
 ```
 
-## Limitações da v0.1
+## Limitações da v0.2
 
-- Sem instalador gráfico próprio (usa o live padrão; fase 2 = Calamares).
+- O instalador Calamares está incluído e configurado, mas a instalação
+  completa ainda não foi testada em VM nem em hardware real (ver `installer/README.md`).
 - Secure Boot desligado; a ISO é assinada apenas com as chaves do Ubuntu.
 - O script não foi testado em todas as variantes de host — rode num Ubuntu 24.04 limpo ou VM.
