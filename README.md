@@ -1,9 +1,9 @@
 # 🦊 FoxOS
 
 **FoxOS é uma distribuição Linux inspirada no macOS, otimizada para notebooks Lenovo LOQ.**
-Versão atual: **v0.1 — scaffold inicial** (projeto real e estruturado, ainda não é um SO completo pronto para uso diário).
+Versão atual: **v0.2 — instalador Calamares, ventoinha real via hwmon, PRIME offload por app e genie-like** (projeto real e estruturado, ainda não é um SO completo pronto para uso diário).
 
-> ⚠️ Honestidade de v0.1: isto é a fundação — base, build da ISO, desktop, animações e ferramentas de gerenciamento do LOQ. A ISO gerada pelo `build/build-iso.sh` é uma imagem live funcional em VM, mas o polimento (instalador gráfico, loja de apps, testes em hardware real) está no roadmap das fases 2 e 3.
+> ⚠️ Honestidade de v0.2: isto é a fundação — base, build da ISO, desktop, animações e ferramentas de gerenciamento do LOQ. A ISO gerada pelo `build/build-iso.sh` é uma imagem live funcional em VM, agora com o instalador Calamares incluído — mas a instalação completa ainda não foi testada em VM nem em hardware real, e a ventoinha não tem curva manual (o kernel padrão não expõe controle EC do LOQ; ver `docs/FAN.md`). Loja de apps e testes em hardware real estão no roadmap da fase 3.
 
 ## Visão
 
@@ -38,14 +38,16 @@ Versão atual: **v0.1 — scaffold inicial** (projeto real e estruturado, ainda 
 ```
 FoxOS/
 ├── build/                 # build da ISO (build-iso.sh, packages.txt, Makefile)
+├── installer/             # Calamares: settings, branding, módulos, install-calamares.sh
 ├── desktop/               # Hyprland + Waybar + dock + Launchpad + animações
-│   ├── hyprland/          # hyprland.conf (animações, blur, workspaces)
+│   ├── hyprland/          # hyprland.conf (animações, blur, workspaces, genie-like)
 │   ├── waybar/            # barra superior estilo macOS
 │   ├── dock/              # dock estilo macOS (nwg-dock-hyprland)
-│   └── launchpad/         # grade de apps estilo Launchpad
+│   ├── launchpad/         # grade de apps estilo Launchpad
+│   └── scripts/           # minimize.sh (genie-like), install-desktop.sh
 ├── foxctl/                # CLI de gerenciamento do sistema/LOQ
 ├── hardware/lenovo-loq/   # detecção, udev rules, modprobe, notas de hardware
-├── docs/                  # ROADMAP.md, ANIMATIONS.md, GPU.md
+├── docs/                  # ROADMAP.md, ANIMATIONS.md, GPU.md, FAN.md, TESTING-LOQ.md
 └── Makefile               # make build | make vm | make check | make clean
 ```
 
@@ -56,32 +58,35 @@ Pré-requisitos (host Ubuntu/Debian): `debootstrap mksquashfs xorriso qemu-syste
 ```bash
 git clone https://github.com/pp4ppphelipe88/FoxOS.git
 cd FoxOS
-make check        # valida scripts (bash -n) e configs
-make build        # gera out/foxos-0.1-amd64.iso  (demora; precisa de sudo/rede)
+make check        # valida scripts (bash -n), YAML do Calamares e configs
+make build        # gera out/foxos-0.2-amd64.iso  (demora; precisa de sudo/rede)
 make vm           # boota a ISO no QEMU (8 GB RAM, KVM se disponível)
 make clean
 ```
 
-> O `make build` baixa pacotes do Ubuntu e monta a ISO. Na v0.1 o instalador é o
-> instalador live padrão; o instalador gráfico próprio do FoxOS é fase 2.
+> O `make build` baixa pacotes do Ubuntu e monta a ISO. O instalador é o
+> Calamares, já incluído na imagem — ver [`installer/README.md`](installer/README.md)
+> para o particionamento recomendado e como testar a instalação em VM.
 
 Detalhes do build: ver [`build/README.md`](build/README.md).
 
-## O que o v0.1 já tem (funcional vs. esqueleto)
+## O que o v0.2 já tem (funcional vs. esqueleto)
 
 | Área | Estado |
 |---|---|
 | Build da ISO (Ubuntu 24.04, live) | Funcional (script real, testar em VM) |
+| Instalador Calamares | Config real incluída na ISO; **instalação completa ainda não testada** — ver `installer/README.md` |
 | Desktop Hyprland + Waybar + dock | Configs reais, prontas para instalar |
-| Animações (abrir/fechar, minimizar, workspaces, blur) | Configuradas no Hyprland — ver `docs/ANIMATIONS.md` |
-| `foxctl` (GPU, ventoinha, energia, brilho, bateria, drivers, update) | Esqueleto funcional: `status`/`battery`/`drivers` leem o hardware real; troca de GPU usa `prime-select` quando disponível |
+| Animações (abrir/fechar, minimizar genie-like, workspaces, blur) | Configuradas no Hyprland — ver `docs/ANIMATIONS.md` |
+| `foxctl` (GPU, ventoinha, energia, brilho, bateria, drivers, update, run) | `status`/`battery`/`drivers` leem o hardware real; `fan status`/`probe` leem RPM/temperaturas reais via hwmon quando houver driver; `run --gpu` faz PRIME offload por app; perfis de ventoinha são indiretos (power-profiles-daemon) — ver `docs/FAN.md` |
 | Detecção e udev do LOQ | Scripts e rules reais; testar no hardware |
-| Instalador gráfico, Fox Store, contas | Fase 2 — não existe ainda |
+| Testes em hardware LOQ real | Checklist documentado em `docs/TESTING-LOQ.md` — **nenhum teste executado ainda** |
+| Fox Store, centro de controle gráfico | Fase 3 — não existe ainda |
 
 ## Roadmap
 
-- **Fase 1 — v0.1 (esta):** base Ubuntu, ISO live, Hyprland + animações, `foxctl` básico, suporte LOQ 15IAX9E.
-- **Fase 2 — v0.2:** instalador gráfico (Calamares), `foxctl` com perfis de ventoinha reais via ACPI Lenovo, NVIDIA PRIME offload por app, testes em hardware LOQ real, correções de Wi-Fi/touchpad.
+- **Fase 1 — v0.1:** base Ubuntu, ISO live, Hyprland + animações, `foxctl` básico, suporte LOQ 15IAX9E.
+- **Fase 2 — v0.2 (esta):** instalador Calamares, `foxctl fan` com leitura real via hwmon (+ `probe`), `foxctl run --gpu` (PRIME offload por app), minimizar genie-like no Hyprland, checklist de testes no LOQ real. Curva de ventoinha manual **não** existe no kernel padrão (ver `docs/FAN.md`); testes em hardware ainda não executados.
 - **Fase 3 — v0.3:** Fox Store, centro de controle gráfico, temas, atualizações OTA, suporte a mais modelos LOQ (Ryzen) e testes de bateria/jogos.
 
 Ver [`docs/ROADMAP.md`](docs/ROADMAP.md).
