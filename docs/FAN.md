@@ -34,12 +34,24 @@ Isso só será possível se (a) o `yogafan` entrar no kernel (só leitura, ainda
 assim não dá controle) ou (b) o LenovoLegionLinux for validado no 15IAX9E —
 ambos fora do escopo da v0.2 e sem teste em hardware real até aqui.
 
+## Atualização v0.4 — reavaliação em 2026-12-06
+
+| Caminho | Estado em dezembro/2026 |
+|---|---|
+| `yogafan` | Série de patches **v12 (ago/2026) → v14**: agora aparece na documentação do kernel `next` (docs.kernel.org/next/hwmon/yogafan.html) e cobre LOQ 15/16 (82XV/83DV) e LOQ 15IAX9 (v12). **Ainda é só monitoramento** (leitura de RPM) e **não está no kernel 6.8 do Ubuntu 24.04** — ou seja, no FoxOS v0.4 continua sem leitura de RPM por padrão. Quando entrar num kernel/HWE, o `foxctl fan status` vai ler o RPM automaticamente (já implementado desde a v0.2). |
+| LenovoLegionLinux | **PR #525 (ago/2026)**: fan unlock para o LOQ 83SC (via WMI, teto de ~4400 → ~7100 RPM) e conservação de bateria. **Curva de ventoinha (EC3) é o PR seguinte (PR-3) — ainda não existe.** Ou seja: continua sem curva manual pronta e validada para o LOQ no projeto principal. |
+| LenovoLOQLinux (tomalex04) | Projeto comunitário **específico para o LOQ 15IAX9 (83GS, BIOS NECN)**: módulo `legion-laptop` adaptado, com mapa de registros EC verificado no hardware real (curva de 10 pontos, base EC 0xC400/0xC43C) e modo de energia via EC. **É o único caminho conhecido com curva manual real no 15IAX9E — mas escreve direto no EC e o próprio projeto avisa que um offset errado pode brickar o notebook ou causar thermal runaway.** Não é padrão do FoxOS e nunca será instalado sozinho. |
+| Curva manual no FoxOS v0.4 | **Existe, mas trancada.** `foxctl fan curve status` lê a curva se um módulo de terceiros já a expuser via sysfs; `foxctl fan curve set <arquivo> --experimental` (com `FOXOS_FAN_EXPERIMENTAL=1`) só escreve se o atributo sysfs existir, valida o arquivo (10 pontos `temp pwm`, temperaturas crescentes) e exige confirmação explícita. **O FoxOS nunca escreve em registro EC diretamente e não inclui nenhum offset EC no código.** Sem o módulo de terceiros instalado, o comando recusa. |
+
 ## Fontes
 
-- Série de patches `hwmon: (yogafan)` — LKML, 2026 (v9–v12): driver de
+- Série de patches `hwmon: (yogafan)` — LKML, 2026 (v9–v14): driver de
   monitoramento via ACPI EC para Yoga/Legion/IdeaPad/LOQ; LOQ 15/16 16-bit,
-  `FANS`/`FA2S`, offsets 0xFE/0xFF; LOQ 15IAX9 citado na v12.
-- LenovoLegionLinux (johnfanv2) — drivers/ferramentas para Legion no Linux,
-  com curva de ventoinha; foco Legion, LOQ não validado por nós.
+  `FANS`/`FA2S`, offsets 0xFE/0xFF; LOQ 15IAX9 citado na v12; docs em
+  kernel `next` (dez/2026).
+- LenovoLegionLinux (johnfanv2) — PR #525 (ago/2026): fan unlock LOQ 83SC;
+  curva EC3 como próximo PR, ainda não existente.
+- LenovoLOQLinux (tomalex04) — fork para LOQ 15IAX9 (83GS, BIOS NECN),
+  com mapa EC verificado e aviso de risco de brick; só para 15IAX9.
 - `ideapad_laptop` — `drivers/platform/x86/lenovo/ideapad-laptop.c` (kernel):
   sem interface de ventoinha.
