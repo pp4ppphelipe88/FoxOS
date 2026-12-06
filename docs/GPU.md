@@ -28,3 +28,21 @@ foxctl gpu nvidia       # tudo na NVIDIA (jogos; gasta mais bateria)
 - Com a NVIDIA em uso, o LOQ esquenta: use `foxctl fan performance` + `foxctl power performance`.
 - Se a RTX "sumir" no Linux, cheque: VMD desligado no BIOS, `lspci | grep -i nvidia`,
   e `foxctl doctor`.
+
+## LOQ Ryzen (15AHP9) — GPU AMD
+
+A iGPU é a Radeon 760M/780M, driver **`amdgpu` em kernel** — não precisa
+instalar driver (só `linux-firmware`). Detalhes em
+`hardware/lenovo-loq/ryzen.md`.
+
+- Com dGPU NVIDIA (RTX 3050/4050/4060): tudo acima vale igual —
+  `prime-select` gerencia a NVIDIA, `foxctl run --gpu` faz o offload.
+  A iGPU AMD é só o "display" (como a Intel no 15IAX9E).
+- Sem dGPU NVIDIA: `foxctl gpu` avisa que `prime-select` não se aplica
+  e não faz nada; `foxctl run --gpu` falha com erro claro. A Radeon
+  integrada roda tudo — jogos pesados ficam limitados a ela (esperado).
+- Offload AMD (só relevante com 2 GPUs AMD, raro no LOQ):
+  `DRI_PRIME=1 <app>`.
+- **VMD não existe em AMD** — é tecnologia Intel. Se o `detect-loq.sh`
+  mostrar "VMD ausente" num Ryzen, está certo.
+- NPU Ryzen AI: sem uso no FoxOS v0.4 (sem stack no Ubuntu 24.04).
