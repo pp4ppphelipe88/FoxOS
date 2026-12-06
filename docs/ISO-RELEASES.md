@@ -45,8 +45,10 @@ E: Package 'mesa-utils' has no installation candidate
   `noble-updates` + `noble-security`) **antes** do `apt-get update`;
   depois adiciona o PPA `cppiber/hyprland` com `add-apt-repository` e
   instala as listas em dois passos separados (Ubuntu e PPA), com
-  verificação de que os binários-chave (`hyprland`, `waybar`, `calamares`,
-  etc.) existem no chroot.
+  verificação de que os pacotes-chave estão instalados (dpkg-query)
+  e de que os binários-chave existem no chroot — com o nome real de
+  cada binário (o do Hyprland é `Hyprland`, H maiúsculo; ver
+  "Falha 2026-12-06 (3)" abaixo).
 - **`build/packages.txt`** (só Ubuntu): `waybar`, `wofi`,
   `sway-notification-center`, `kitty`, `brightnessctl`, `calamares`,
   `flatpak`, `timeshift`, `mangohud`, `glmark2-wayland`, `mesa-utils`,
@@ -203,7 +205,78 @@ de "Suggested packages", que o `--no-install-recommends` não instala).
 Simulação valida resolução, não postinst — a proteção real é não
 instalar DKMS nenhum.
 
-### A versão `v0.0.1b` do log
+## Falha 2026-12-06 (3): checagem "'hyprland' nao foi instalado no chroot" (corrigida)
+
+### O que aconteceu
+
+A run 47709482017 falhou em 7m6s no passo "Build da ISO", no fim do
+passo [2/5] do chroot — **depois** de o apt instalar o Hyprland com
+sucesso:
+
+```
+Setting up libhyprtoolkit7:amd64 (0.7.0-1ppa3) ...
+Setting up xdg-desktop-portal-hyprland (1.5.0-1ppa2) ...
+Setting up hyprpaper (0.8.5-1ppa2) ...
+Setting up hyprland (0.57.2-1ppa3) ...
+Setting up hyprlock (0.9.7-1ppa2) ...
+Setting up hyprpolkitagent (0.2.0-1ppa2) ...
+Processing triggers for libc-bin (2.39-0ubuntu8) ...
+ERRO: 'hyprland' nao foi instalado no chroot.
+Error: Process completed with exit code 1.
+```
+
+### Causa raiz (confirmada)
+
+A checagem do `build-iso.sh` testava o **binário pelo nome do
+pacote**: `command -v hyprland`. Mas o binário do Hyprland se chama
+**`Hyprland` (H maiúsculo)** — `/usr/bin/Hyprland`. O pacote estava
+instalado (o próprio log mostra `Setting up hyprland (0.57.2-1ppa3)`),
+só o nome testado estava errado. É o único caso assim nas checagens
+do script: `waybar`, `wofi`, `kitty`, `hyprpaper`, `hyprlock`,
+`hypridle`, `calamares` e `flatpak` têm binário com o mesmo nome do
+pacote, todos minúsculos — auditados em 2026-12-06 (o `foxctl doctor`
+não checa o binário do Hyprland, e `hyprctl`/`hyprpaper` usados no
+`foxctl` e no `minimize.sh` já estavam com o nome certo).
+
+### O que foi corrigido
+
+- **`build/build-iso.sh`, passo [2/5], verificação**: nova função
+  `verify_pkg <pacote> [binario]` — testa o **pacote** com
+  `dpkg-query -W -f='${Status}'` (`install ok installed`) **e** o
+  binário com o nome real (`verify_pkg hyprland Hyprland`; os demais
+  usam o nome do pacote). A checagem agora falha com o nome do pacote
+  ou do binário que faltar, em vez de um falso negativo.
+- **`build/build-iso.sh` também imprime um AVISO** com a versão do
+  Hyprland instalada no chroot, lembrando da migração Lua (abaixo).
+
+### ⚠️ A checagem corrigida NÃO basta para o boot — o `.conf` morreu no 0.57
+
+Corrigir a checagem só faz o build **passar** — não faz o desktop
+subir com a cara do FoxOS. O Hyprland **0.57 removeu o formato
+`hyprland.conf` (hyprlang)**: só Lua (`hyprland.lua`). Confirmado em
+2026-12-06: o 0.55 introduziu o Lua e depreciou o `.conf`, o 0.56.1
+mostrava aviso de que o `.conf` seria removido no 0.57, e o 0.57
+(PR #15539, "config: remove legacy config support") tirou o suporte —
+com só um `.conf` presente, o Hyprland 0.57 gera/usa a config padrão
+em Lua e **ignora o `hyprland.conf`**.
+
+O `hyprland.conf` do FoxOS ainda é hyprlang (com o `source` do tema
+no fim). Consequência no primeiro boot gráfico da ISO, se nada mais
+for feito: o Hyprland sobe com a config padrão — **sem** o `exec-once`
+do Waybar/dock/swaync, **sem** os atalhos estilo macOS, **sem** as
+animações/blur/cantos do FoxOS e **sem** o tema claro/escuro. O
+compositor em si funciona; o visual do FoxOS, não.
+
+O que falta (trabalho pendente, não feito nesta correção): migrar
+`desktop/hyprland/hyprland.conf` para `desktop/hyprland/hyprland.lua`
+(`hl.config(...)`, binds, `exec-once` via evento de início, etc. —
+o `hyprland.conf` em `~/.config/hypr/` seria substituído pelo
+`.lua`; `hyprlock`, `hypridle` e `hyprpaper` continuam em hyprlang,
+só o Hyprland mudou) e testar o boot gráfico em VM. Ferramentas que
+existem para ajudar: `hyprconf2lua` (PyPI). Até a migração, a ISO
+gera, instala e boota — mas o desktop não é o do FoxOS.
+
+## A versão `v0.0.1b` do log
 
 O log mostrava `== FoxOS build v0.0.1b ==` com o `VERSION` do repo em
 `0.4.0`. Não é bug do script: **a versão da ISO vem da tag que
@@ -213,17 +286,19 @@ disparou o build** (o Pedro rodou o workflow manualmente com a tag
 arquivo `VERSION`. Para release estável, use a tag `v0.4.1` (ou a
 versão do `VERSION`) — ou alinhe o `VERSION` no próximo commit.
 
-### Risco conhecido que continua: Hyprland 0.57 e o `hyprland.conf`
+## Risco conhecido que continua: Hyprland 0.57 e o `hyprland.conf`
 
 O PPA entrega o Hyprland **0.57**, e a partir do Hyprland 0.55 a
-configuração é em **Lua** (o formato `hyprland.conf` em hyprlang foi
-removido — ver `docs/ANIMATIONS.md`). O `hyprland.conf` do FoxOS
-ainda é hyprlang. O build instala o compositor normalmente; a
-migração da configuração para Lua é trabalho futuro e precisa ser
-testada antes do primeiro boot gráfico real — se o Hyprland 0.57
-ignorar o `hyprland.conf`, o desktop sobe com a configuração padrão.
+configuração é em **Lua** — o formato `hyprland.conf` em hyprlang foi
+**removido** no 0.57 (ver "Falha 2026-12-06 (3)" acima e
+`docs/ANIMATIONS.md`). O `hyprland.conf` do FoxOS ainda é hyprlang.
+O build instala o compositor normalmente; a migração da configuração
+para Lua é trabalho pendente e precisa ser testada antes do primeiro
+boot gráfico real — com só o `.conf` presente, o Hyprland 0.57 ignora
+o arquivo e o desktop sobe com a configuração padrão (sem Waybar,
+dock, atalhos ou tema do FoxOS).
 
-### Como testar antes de disparar o workflow de novo
+## Como testar antes de disparar o workflow de novo
 
 ```bash
 # so valida o passo do chroot (debootstrap + sources + PPA + apt),
@@ -310,6 +385,7 @@ Abra a execução em **Actions → build-iso** e veja em qual passo parou:
 | `Build da ISO` — `debootstrap` | rede ou espelho Ubuntu fora | Re-execute; se persistir, troque o espelho em `build/build-iso.sh` |
 | `Build da ISO` — `Unable to locate package` / `no installation candidate` | sources do chroot sem universe/restricted, ou pacote fora do Ubuntu | Corrigido em 2026-12-06 (ver seção acima). Se voltar a acontecer, veja qual pacote: se for do PPA Hyprland, o PPA pode ter parado de buildar para noble; se for do Ubuntu, confira `build/packages.txt` |
 | `Build da ISO` — `Errors were encountered while processing: nvidia-dkms-580 / nvidia-driver-580 / nvidia-driver-550`, exit 100 | DKMS compilando módulo dentro do chroot (`uname -r` = kernel do host do runner) | Corrigido em 2026-12-06 (ver "Falha 2026-12-06 (2)"): driver NVIDIA agora entra como módulos pré-compilados, sem DKMS. Se voltar, confira se algum pacote voltou a puxar `nvidia-dkms` (`validate-packages.sh` falha nesse caso) |
+| `Build da ISO` — `ERRO: 'hyprland' nao foi instalado no chroot.`, exit 1 | Checagem testava o binário pelo nome do pacote (`command -v hyprland`), mas o binário é `Hyprland` (H maiúsculo) | Corrigido em 2026-12-06 (ver "Falha 2026-12-06 (3)"): a checagem agora testa o pacote (dpkg-query) e o binário com o nome real. Atenção: isso só destrava o build — o desktop ainda precisa da migração para `hyprland.lua` (Hyprland 0.57 não lê `.conf`) |
 | `Build da ISO` — disco cheio | chroot + squashfs + ISO passam de ~14 GB | Veja "ISO maior que 2 GiB" abaixo; reduza `build/packages.txt` |
 | `Build da ISO` — `grub-mkrescue` | falta pacote grub no runner | O workflow já instala `grub-common grub-pc-bin grub-efi-amd64-bin`; se falhar, abra uma issue com o log |
 | `Verificar tamanho` — ISO > 2 GiB | pacotes demais (NVIDIA + firmware) | Veja abaixo |
