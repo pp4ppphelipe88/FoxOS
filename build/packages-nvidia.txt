@@ -1,0 +1,39 @@
+# FoxOS v0.4.1 — NVIDIA (RTX 3050/4050/4060) — modulos PRE-COMPILADOS
+# Ubuntu 24.04 noble, instalados num passo SEPARADO do build-iso.sh,
+# DEPOIS dos pacotes do Ubuntu (kernel + headers ja configurados).
+#
+# POR QUE NAO nvidia-driver-550 / nvidia-driver-580 (falha 2026-12-06):
+#  - No noble-updates de hoje, nvidia-driver-550 (550.163.01) e so um
+#    pacote de transicao: Depends: nvidia-driver-580. Pedir "550"
+#    instala o 580 — nao existe mais driver 550 de verdade no noble.
+#  - nvidia-driver-580 depende de nvidia-dkms-580. O postinst do DKMS
+#    (/usr/lib/dkms/common.postinst, dkms 3.0.11) compila o modulo
+#    dentro do chroot: la dentro `uname -r` e o kernel do HOST do
+#    runner, cujos headers nao estao no chroot — a compilacao falha,
+#    o dpkg marca erro em nvidia-dkms-580, nvidia-driver-580 e
+#    nvidia-driver-550, e o build morre com exit 100. (Confirmado
+#    lendo o postinst real do pacote nvidia-dkms-580 580.196.07 e o
+#    common.postinst do dkms — nao foi chute.)
+#  - A foto do log do Actions mostra so o fim (o erro do dpkg); as
+#    linhas do erro de compilacao do DKMS ficaram acima do trecho
+#    visivel — por isso o erro exato de compilacao nao foi visto.
+#    A correcao nao depende dele: nada mais compila modulo no chroot.
+#
+# A CORRECAO: linux-modules-nvidia-580-generic traz os modulos ja
+# compilados para o kernel stock (linux-image-generic 6.8.0-155) —
+# o mesmo mecanismo da ISO oficial do Ubuntu. O resto e o userspace
+# do driver 580 (GL/compute/nvidia-smi). Nenhum desses pacotes
+# depende de DKMS (verificado por simulacao apt-get install -s em
+# 2026-12-06: 353 pacotes, exit 0, zero ocorrencias de nvidia-dkms).
+#
+# POS-INSTALACAO: o metapacote linux-modules-nvidia-580-generic
+# acompanha o kernel via apt (a cada update de kernel, o apt instala
+# os modulos pre-compilados do kernel novo) — nao precisa de DKMS
+# para kernel stock. Se o usuario trocar de kernel ou quiser DKMS,
+# `foxctl drivers` (ubuntu-drivers autoinstall) instala o driver
+# completo no sistema ja instalado, onde uname -r == kernel instalado.
+linux-modules-nvidia-580-generic
+libnvidia-gl-580
+libnvidia-compute-580
+nvidia-utils-580
+nvidia-kernel-common-580
