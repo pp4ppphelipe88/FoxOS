@@ -1,6 +1,6 @@
-.PHONY: build vm check clean install-desktop install-foxctl install-installer install-store install-control-center install-ota
+.PHONY: build vm check clean install-desktop install-foxctl install-installer install-store install-control-center install-ota install-theme install-bench
 
-ISO ?= out/foxos-0.3-amd64.iso
+ISO ?= out/foxos-0.4-amd64.iso
 
 build:
 	./build/build-iso.sh
@@ -23,10 +23,12 @@ install-installer:
 
 check:
 	@echo "== bash -n =="
-	@for f in build/build-iso.sh foxctl/foxctl desktop/scripts/*.sh hardware/lenovo-loq/*.sh installer/*.sh ota/fox-ota; do \
+	@for f in build/build-iso.sh foxctl/foxctl desktop/scripts/*.sh desktop/hyprland/hyprglass/*.sh hardware/lenovo-loq/*.sh installer/*.sh ota/fox-ota benchmarks/fox-bench; do \
 		[ -f "$$f" ] && bash -n "$$f" && echo "OK $$f"; done
 	@echo "== python -m py_compile =="
 	@python3 -m py_compile store/foxstore control-center/fox-control-center.py && echo "OK python"
+	@echo "== SVG dos papeis de parede =="
+	@python3 -c "import xml.etree.ElementTree as ET; [ET.parse(f) for f in ('desktop/wallpapers/fox-dark.svg','desktop/wallpapers/fox-light.svg')]; print('OK wallpapers SVG')"
 	@echo "== catalogo JSON da Fox Store =="
 	@python3 -c "import json; c=json.load(open('store/catalog.json')); print(f\"OK catalogo: {len(c['apps'])} apps\")"
 	@echo "== calamares YAML =="
@@ -57,3 +59,14 @@ install-ota:
 	mkdir -p /usr/share/foxos
 	cp VERSION /usr/share/foxos/VERSION
 	fox-ota version
+
+install-theme:
+	mkdir -p /usr/share/foxos/desktop/themes /usr/share/foxos/desktop/waybar /usr/share/foxos/wallpapers
+	cp desktop/themes/theme-dark.conf desktop/themes/theme-light.conf /usr/share/foxos/desktop/themes/
+	cp desktop/waybar/style.css desktop/waybar/style-light.css /usr/share/foxos/desktop/waybar/
+	cp desktop/wallpapers/fox-dark.svg desktop/wallpapers/fox-light.svg /usr/share/foxos/wallpapers/
+	@echo "Temas instalados. Ativar: foxctl theme light | foxctl theme dark"
+
+install-bench:
+	install -m 0755 benchmarks/fox-bench /usr/local/bin/fox-bench
+	fox-bench help | head -3
