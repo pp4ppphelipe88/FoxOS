@@ -40,6 +40,25 @@ for t in debootstrap mksquashfs xorriso grub-mkrescue mtools; do need "$t"; done
 [ "$(id -u)" = 0 ] || { echo "Rode com sudo."; exit 1; }
 
 mkdir -p "$WORK" "$ROOT/out"
+
+# Monta /proc, /sys e /dev no chroot ANTES do apt install: varios
+# postinsts (update-initramfs e outros) precisam deles, e sem isso
+# alguns falham dentro do chroot. Desmontados logo apos o passo [2/5],
+# antes do squashfs — nada disso pode entrar na ISO.
+mount_chroot() {
+  mount -t proc proc "$CHROOT/proc" 2>/dev/null || true
+  mount --bind /sys "$CHROOT/sys" 2>/dev/null || true
+  mount --bind /dev "$CHROOT/dev" 2>/dev/null || true
+  mount -t devpts devpts "$CHROOT/dev/pts" 2>/dev/null || true
+}
+umount_chroot() {
+  umount "$CHROOT/dev/pts" 2>/dev/null || true
+  umount "$CHROOT/dev" 2>/dev/null || true
+  umount "$CHROOT/sys" 2>/dev/null || true
+  umount "$CHROOT/proc" 2>/dev/null || true
+}
+trap umount_chroot EXIT
+
 echo "[1/5] debootstrap $CODENAME ..."
 [ -d "$CHROOT" ] || debootstrap --variant=minbase "$CODENAME" "$CHROOT" http://archive.ubuntu.com/ubuntu/
 
@@ -63,6 +82,7 @@ Components: main restricted universe multiverse
 Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
 SOURCES
 rm -f "$CHROOT/etc/apt/sources.list"
+mount_chroot
 chroot "$CHROOT" apt-get update
 # 2) PPA Hyprland (cppiber/hyprland): hyprland, hyprlock, hypridle,
 #    hyprpaper, hyprpolkitagent e xdg-desktop-portal-hyprland NAO
@@ -83,6 +103,19 @@ cp "$ROOT/build/packages.txt" "$CHROOT/tmp/packages.txt"
 cp "$ROOT/build/packages-ppa.txt" "$CHROOT/tmp/packages-ppa.txt"
 # shellcheck disable=SC2046
 chroot "$CHROOT" apt-get install -y --no-install-recommends $(grep -v '^#' "$CHROOT/tmp/packages.txt" | grep -v '^$')
+# 3b) NVIDIA — passo SEPARADO e DEPOIS dos pacotes do Ubuntu, para o
+#     kernel + headers ja estarem configurados e uma falha aqui
+#     aparecer com o nome do pacote NVIDIA, nao misturada com o resto.
+#     O driver entra como MODULOS PRE-COMPILADOS
+#     (linux-modules-nvidia-580-generic), NAO via DKMS: o
+#     nvidia-driver-550 de hoje e so transicao para o 580, que depende
+#     de nvidia-dkms-580 — e o DKMS compilando dentro do chroot quebrou
+#     o build no Actions em 2026-12-06 (exit 100). Ver
+#     build/packages-nvidia.txt e docs/ISO-RELEASES.md ("Falha
+#     2026-12-06 (2): DKMS da NVIDIA").
+cp "$ROOT/build/packages-nvidia.txt" "$CHROOT/tmp/packages-nvidia.txt"
+# shellcheck disable=SC2046
+chroot "$CHROOT" apt-get install -y --no-install-recommends $(grep -v '^#' "$CHROOT/tmp/packages-nvidia.txt" | grep -v '^$')
 # shellcheck disable=SC2046
 chroot "$CHROOT" apt-get install -y --no-install-recommends $(grep -v '^#' "$CHROOT/tmp/packages-ppa.txt" | grep -v '^$')
 chroot "$CHROOT" apt-get clean
@@ -91,7 +124,14 @@ chroot "$CHROOT" apt-get clean
 for b in hyprland waybar wofi kitty hyprpaper hyprlock calamares flatpak; do
   chroot "$CHROOT" command -v "$b" >/dev/null 2>&1 || { echo "ERRO: '$b' nao foi instalado no chroot."; exit 1; }
 done
-echo "[2/5] pacotes OK (Ubuntu + PPA Hyprland)."
+# NVIDIA: o modulo pre-compilado tem que existir e NENHUM DKMS da
+# NVIDIA pode ter sido instalado — e o que quebrou o build de 2026-12-06.
+find "$CHROOT/lib/modules" -name 'nvidia.ko*' -print -quit | grep -q . \
+  || { echo "ERRO: modulo pre-compilado nvidia.ko nao encontrado no chroot."; exit 1; }
+[ ! -d "$CHROOT/var/lib/dkms/nvidia" ] \
+  || { echo "ERRO: DKMS da NVIDIA presente no chroot (nao deveria estar)."; exit 1; }
+umount_chroot
+echo "[2/5] pacotes OK (Ubuntu + NVIDIA pre-compilada + PPA Hyprland)."
 
 echo "[3/5] FoxOS: desktop + foxctl ..."
 mkdir -p "$CHROOT/etc/skel/.config" "$CHROOT/usr/local/bin"
