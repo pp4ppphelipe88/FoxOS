@@ -68,6 +68,12 @@
       precisa do notebook físico**; nenhum teste foi afirmado como feito
 
 ## Fase 5 — v0.5 (próxima)
+- [x] Build da ISO via GitHub Actions + publicação em Releases —
+      `.github/workflows/build-iso.yml` (tag `v*` ou manual) +
+      `docs/ISO-RELEASES.md`. **Primeira ISO real ainda não gerada**
+      (precisa de uma tag `v*`); o `build-iso.sh` foi corrigido
+      (grub-mkrescue no lugar do xorriso com imagens inexistentes) e a
+      versão agora vem da tag/`VERSION`.
 - [ ] Testes em hardware LOQ real (15IAX9E + 15AHP9) executados e anotados
 - [ ] Ícones próprios (raposa) e tema de ícones completo
 - [ ] Genie testado numa VM com Hyprland 0.56 + fork hyprglass
