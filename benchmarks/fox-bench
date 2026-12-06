@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# fox-bench — benchmarks do FoxOS / Lenovo LOQ (v0.4)
+#
+# Mede, de forma comparavel e reproduzivel:
+#   boot     — tempo de boot (systemd-analyze; kernel + userspace)
+#   battery  — dreno de bateria em idle/uso leve (amostras via upower)
+#   fps      — FPS de um app/jogo sob mangohud (se instalado)
+#   all      — boot + bateria (amostra curta) + FPS smoke test
+#   compare  — compara dois arquivos JSON de resultados
+#
+# Saida: tabela no terminal + JSON em benchmarks/results/ (ou --out <dir>).
+# HONESTIDADE: nenhum numero e afirmado sem medicao. Se uma ferramenta
+# faltar (mangohud, upower, systemd-analyze), o comando falha com erro
+# claro dizendo como instalar — nunca inventa resultado.
+# Uso: fox-bench <boot|battery|fps|all|compare> [opcoes]
+#   battery [--minutes N] [--interval S]   (padrao: 5 min, amostra a cada 30 s)
+#   fps <comando...>                        (ex.: fox-bench fps glxgears)
+#   all [--minutes N]
+#   compare <resultado1.json> <resultado2.json>
+set -uo pipefail
+
+OUT_DIR="${FOX_BENCH_OUT:-benchmarks/results}"
+MINUTES=5
+INTERVAL=30
+
+die() { echo "fox-bench: $*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null 2>&1 || die "falta '$1' — instale: sudo apt install $2"; }
+
+json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+
+cmd="${1:-help}"
+case "$cmd" in
+help|--help|-h)
+  sed -n '2,20p' "$0";;
+boot)
+  need systemd-analyze systemd
+  echo "== Boot (systemd-analyze) =="
+  systemd-analyze
+  echo
+  systemd-analyze blame 2>/dev/null | head -10
+  mkdir -p "$OUT_DIR"
+  f="$OUT_DIR/boot-$(date +%Y%m%d-%H%M%S).json"
+  total="$(systemd-analyze 2>/dev/null | head -1)"
+  kernel="$(systemd-analyze 2>/dev/null | grep -o 'Startup finished in [^ ]*' | awk '{print $4}' || echo '?')"
+  python3 - "$f" "$total" <<'PY'
+import json, sys
+f, total = sys.argv[1], sys.argv[2]
+json.dump({"test": "boot", "summary": total, "tool": "systemd-analyze"}, open(f, "w"), indent=2)
+print(f"JSON salvo em: {f}")
+PY
+  ;;
+battery)
+  shift
+  while [ $# -gt 0 ]; do
+    case "$1" in --minutes) MINUTES="$2"; shift 2;; --interval) INTERVAL="$2"; shift 2;; *) die "battery: opcao desconhecida '$1'";; esac
+  done
+  need upower upower
+  bat="$(upower -e 2>/dev/null | grep -i battery | head -1)"
+  [ -n "$bat" ] || die "nenhuma bateria detectada (upower)"
+  echo "== Bateria: $MINUTES min, amostra a cada ${INTERVAL}s =="
+  echo "Bateria: $bat"
+  mkdir -p "$OUT_DIR"
+  f="$OUT_DIR/battery-$(date +%Y%m%d-%H%M%S).json"
+  samples=0; first=""; last=""; first_rate=""; last_rate=""
+  end=$(( $(date +%s) + MINUTES * 60 ))
+  while [ "$(date +%s)" -lt "$end" ]; do
+    info="$(upower -i "$bat" 2>/dev/null)"
+    pct="$(echo "$info" | grep -i percentage | grep -o '[0-9.]*' | head -1)"
+    rate="$(echo "$info" | grep -i 'energy-rate' | grep -o '[0-9.]*' | head -1)"
+    state="$(echo "$info" | grep -i state | awk '{print $2}')"
+    echo "  $(date +%H:%M:%S)  ${pct}%  ${rate:-?} W  $state"
+    [ -z "$first" ] && { first="$pct"; first_rate="$rate"; }
+    last="$pct"; last_rate="$rate"
+    samples=$((samples + 1))
+    sleep "$INTERVAL"
+  done
+  drain="$(python3 -c "print(round($first - $last, 2))" 2>/dev/null || echo '?')"
+  echo "Dreno em $MINUTES min: ${drain}% (${first}% -> ${last}%)"
+  echo "Taxa media: ${last_rate:-?} W (ultima amostra)"
+  [ -n "$last_rate" ] && [ "$last_rate" != "0" ] && python3 -c "print(f'Autonomia estimada a ${last_rate} W: {60 / float('$last_rate'):.1f} h (bateria 60 Wh)')" 2>/dev/null || true
+  python3 - "$f" "$first" "$last" "$drain" "$last_rate" "$MINUTES" "$samples" <<'PY'
+import json, sys
+f, first, last, drain, rate, minutes, samples = sys.argv[1:]
+json.dump({"test": "battery", "minutes": int(minutes), "samples": int(samples),
+           "start_pct": float(first), "end_pct": float(last), "drain_pct": float(drain),
+           "last_rate_w": float(rate) if rate else None}, open(f, "w"), indent=2)
+print(f"JSON salvo em: {f}")
+PY
+  ;;
+fps)
+  shift
+  [ $# -ge 1 ] || die "fps: informe o comando (ex.: fox-bench fps glxgears)"
+  need mangohud mangohud
+  mkdir -p "$OUT_DIR"
+  stamp="$(date +%Y%m%d-%H%M%S)"
+  log="$OUT_DIR/mangohud-$stamp.log"
+  echo "== FPS: $* (mangohud, log em $log) =="
+  echo "Rode o app/jogo e feche-o quando quiser encerrar a medicao."
+  MANGOHUD_CONFIG="output_folder=$OUT_DIR,log_interval=1000,output_file=mangohud-$stamp" mangohud --dlsym "$@"
+  echo "-- resultado --"
+  if [ -f "$OUT_DIR/mangohud-$stamp.csv" ]; then
+    python3 - "$OUT_DIR/mangohud-$stamp.csv" <<'PY'
+import csv, sys, statistics
+rows = list(csv.DictReader(open(sys.argv[1])))
+fps = [float(r["fps"]) for r in rows if r.get("fps")]
+if fps:
+    print(f"amostras: {len(fps)}  media: {statistics.mean(fps):.1f} FPS  "
+          f"mediana: {statistics.median(fps):.1f}  min 1%: {sorted(fps)[max(0, len(fps)//100)]:.1f}  max: {max(fps):.1f}")
+else:
+    print("sem amostras de FPS no log do mangohud")
+PY
+  else
+    echo "log CSV do mangohud nao encontrado em $OUT_DIR (o app pode nao ter usado OpenGL/Vulkan)"
+  fi
+  ;;
+all)
+  shift
+  [ "${1:-}" = "--minutes" ] && MINUTES="$2"
+  echo "== fox-bench all =="
+  "$0" boot
+  echo
+  "$0" battery --minutes "$MINUTES"
+  echo
+  if command -v glxgears >/dev/null 2>&1; then
+    timeout 15 "$0" fps glxgears || echo "(fps smoke test interrompido/encerrado)"
+  else
+    echo "fps smoke test pulado: glxgears nao instalado (sudo apt install mesa-utils)"
+  fi
+  ;;
+compare)
+  [ $# -eq 3 ] || die "compare: uso: fox-bench compare <resultado1.json> <resultado2.json>"
+  python3 - "$2" "$3" <<'PY'
+import json, sys
+a, b = json.load(open(sys.argv[1])), json.load(open(sys.argv[2]))
+print(f"{a.get('test')}  |  {sys.argv[1]}  vs  {sys.argv[2]}")
+for k in sorted(set(a) | set(b)):
+    if k in ("test",):
+        continue
+    va, vb = a.get(k), b.get(k)
+    print(f"  {k}: {va}  ->  {vb}")
+PY
+  ;;
+*) die "comando desconhecido: $cmd (fox-bench help)";;
+esac
