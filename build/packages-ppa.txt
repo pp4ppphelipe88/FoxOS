@@ -1,0 +1,26 @@
+# FoxOS v0.4 — pacotes do PPA cppiber/hyprland (Ubuntu 24.04 noble)
+#
+# Hyprland e o ecossistema NAO existem nos repositorios do Ubuntu 24.04
+# (o pacote `hyprland` so entrou no universe a partir do 24.10).
+# Estes pacotes vem do PPA de Constantin Piber
+# (launchpad.net/~cppiber/+archive/ubuntu/hyprland), que tem builds
+# para noble — verificado em 2026-12-06:
+#  - Launchpad: hyprland 0.57.2-1ppa3, hypridle 0.1.8-1ppa1
+#  - github.com/cpiber/hyprland-ppa (fontes debian do PPA): diretorios
+#    hyprland, hyprlock, hyprpaper, hypridle, hyprpolkitagent,
+#    xdg-desktop-portal-hyprland, waybar
+# O PPA e de terceiros (nao oficial do Ubuntu nem do Hyprland): se ele
+# sumir ou parar de buildar para noble, o build falha neste passo com
+# o nome do pacote — ver docs/ISO-RELEASES.md.
+#
+# ATENCAO: o PPA entrega o Hyprland 0.57, e a partir do Hyprland 0.55
+# a configuracao e em Lua (hyprland.conf em hyprlang foi removido).
+# O hyprland.conf do FoxOS ainda e hyprlang — a migracao para Lua e
+# trabalho futuro (ver docs/ANIMATIONS.md). O build instala o
+# compositor; a configuracao precisa ser migrada antes do primeiro
+# boot grafico real.
+hyprland
+hyprlock hypridle
+hyprpaper
+hyprpolkitagent
+xdg-desktop-portal-hyprland
