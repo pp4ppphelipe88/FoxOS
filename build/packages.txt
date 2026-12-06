@@ -24,6 +24,10 @@
 #  - glmark2 NAO existe com esse nome no noble: o fonte glmark2 gera
 #    pacotes separados; para Wayland o certo e glmark2-wayland
 #    (2023.01, universe; binario /usr/bin/glmark2-wayland).
+#  - tlp REMOVIDO: no noble, power-profiles-daemon declara Conflicts:
+#    tlp — os dois nao instalam juntos (a simulacao apt-get install
+#    -s com os indices reais falhou nisso em 2026-12-06). O foxctl
+#    usa power-profiles-daemon desde a v0.2.
 #
 # VERIFICACAO (2026-12-06): cada pacote desta lista foi conferido
 # contra os indices Packages reais do noble (noble + noble-updates +
@@ -61,7 +65,15 @@ nvidia-settings
 network-manager
 bluez pipewire pipewire-pulse wireplumber
 # Ferramentas do foxctl (main/universe)
-upower tlp lm-sensors
+upower
+lm-sensors
+# tlp NAO entra aqui: no noble, power-profiles-daemon declara
+# Conflicts: tlp (e vice-versa) — os dois nao podem ser instalados
+# juntos. O foxctl usa power-profiles-daemon (powerprofilesctl) para
+# os perfis de energia/ventoinha desde a v0.2; o tlp-stat era so um
+# fallback no `foxctl power status`, que continua funcionando sem ele
+# (cai para "sem gerenciador de energia detectado" so se o
+# power-profiles-daemon tambem estiver ausente — ele esta na lista).
 pciutils usbutils curl git vim
 # Live (main/universe) — sem lupin-casper (removido do arquivo)
 casper
