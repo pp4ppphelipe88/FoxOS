@@ -51,6 +51,7 @@ class ControlCenter(Adw.Application):
     def do_activate(self):
         win = Adw.PreferencesWindow(application=self, title="Centro de Controle")
         win.set_default_size(720, 600)
+        self.add_page_appearance(win)
         self.add_page_wifi(win)
         self.add_page_bluetooth(win)
         self.add_page_display(win)
@@ -84,6 +85,16 @@ class ControlCenter(Adw.Application):
         return b
 
     # -- paginas --------------------------------------------------------
+    def add_page_appearance(self, win):
+        page = Adw.PreferencesPage(title="Aparência", icon_name="display-brightness-symbolic")
+        win.add(page)
+        g = self.group(page, "Tema claro/escuro (v0.4 — ver docs/THEMES.md)")
+        _rc, out = run(["foxctl", "theme", "status"])
+        row = self.row(g, "Tema atual", first_line(out.splitlines(), "dark (padrao)"))
+        self.button(row, "Claro", lambda _b: run(["foxctl", "theme", "light"]), style="suggested-action")
+        self.button(row, "Escuro", lambda _b: run(["foxctl", "theme", "dark"]))
+        self.row(g, "O que muda", "Hyprland (bordas/sombra), Waybar, papel de parede (raposa FoxOS) e apps GTK. Persistido entre sessoes.")
+
     def add_page_wifi(self, win):
         page = Adw.PreferencesPage(title="Wi-Fi", icon_name="network-wireless-symbolic")
         win.add(page)
@@ -170,7 +181,7 @@ class ControlCenter(Adw.Application):
         row = self.row(g, "Perfil termico", "via power-profiles-daemon (firmware decide a ventoinha)")
         for mode in ("quiet", "balanced", "performance"):
             self.button(row, mode, lambda _b, m=mode: run(["foxctl", "fan", m]))
-        self.row(g, "Curva manual", "Nao existe no kernel padrao do LOQ. Ver docs/FAN.md.")
+        self.row(g, "Curva manual", "Trancada/experimental na v0.4: foxctl fan curve (so com modulo de terceiros). Ver docs/FAN.md.")
 
     def add_page_updates(self, win):
         page = Adw.PreferencesPage(title="Atualizações", icon_name="software-update-available-symbolic")
