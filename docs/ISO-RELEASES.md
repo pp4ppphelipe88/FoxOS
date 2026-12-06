@@ -9,6 +9,160 @@ notebook.
 > validados em sintaxe, mas **nenhuma ISO foi gerada ainda** — nem no
 > GitHub nem localmente. A primeira release vai ser o primeiro teste
 > real do build completo (ver "Se o workflow falhar").
+>
+> A primeira tentativa real (06/12/2026, tag `0.0.1b`) falhou no passo
+> [2/5] do chroot — ver "Falha 2026-12-06: pacotes não encontrados"
+> abaixo. A causa raiz já foi corrigida no `build-iso.sh`.
+
+## Falha 2026-12-06: pacotes não encontrados (corrigida)
+
+### O que aconteceu
+
+O build falhou no passo `[2/5] pacotes dentro do chroot` com:
+
+```
+E: Unable to locate package hyprland, waybar, wofi, nwg-dock-hyprland,
+   swaync, hyprlock, hypridle, kitty, xdg-desktop-portal-hyprland,
+   nvidia-driver-550, brightnessctl, lupin-casper, calamares, flatpak,
+   timeshift, hyprpaper, mangohud, glmark2
+E: Package 'polkit-kde-agent-1' has no installation candidate
+E: Package 'lm-sensors' has no installation candidate
+E: Package 'mesa-utils' has no installation candidate
+```
+
+### Causa raiz (3 problemas juntos)
+
+| # | Problema | Detalhe |
+|---|---|---|
+| 1 | **Chroot só com `main`** | O `debootstrap --variant=minbase` cria as sources só com o componente `main`. O log mostra o `apt-get update` do chroot buscando só `noble/main`. Quase tudo do FoxOS está em `universe`/`restricted` — sem habilitar esses componentes, o apt nem vê os pacotes. |
+| 2 | **Hyprland não existe no Ubuntu 24.04** | `hyprland`, `hyprlock`, `hypridle`, `hyprpaper` e `xdg-desktop-portal-hyprland` só entraram no `universe` a partir do Ubuntu 24.10. No 24.04, só via PPA ou compilando do fonte. |
+| 3 | **Pacotes que não existem em lugar nenhum no noble** | `lupin-casper` foi removido do arquivo do Ubuntu (WUBI morreu, LP #1960457 — as funções dele foram para o `casper`); `nwg-dock-hyprland` nunca teve pacote no Ubuntu (só Arch/openSUSE, o upstream instala compilando do fonte). |
+
+### O que foi corrigido (e onde cada pacote vem agora)
+
+- **`build-iso.sh` passo [2/5]**: reescreve as sources do chroot com os
+  4 componentes (`main restricted universe multiverse`, para `noble` +
+  `noble-updates` + `noble-security`) **antes** do `apt-get update`;
+  depois adiciona o PPA `cppiber/hyprland` com `add-apt-repository` e
+  instala as listas em dois passos separados (Ubuntu e PPA), com
+  verificação de que os binários-chave (`hyprland`, `waybar`, `calamares`,
+  etc.) existem no chroot.
+- **`build/packages.txt`** (só Ubuntu): `waybar`, `wofi`,
+  `sway-notification-center`, `kitty`, `brightnessctl`, `calamares`,
+  `flatpak`, `timeshift`, `mangohud`, `glmark2-wayland`, `mesa-utils`,
+  `lm-sensors` (universe); `nvidia-driver-550` (restricted); `casper`
+  (sem `lupin-casper`). `polkit-kde-agent-1` foi trocado por
+  `policykit-1-gnome` — é o agente que o `hyprland.conf` realmente
+  executa. Dois nomes a mais estavam errados e foram corrigidos em
+  2026-12-06 após conferência nos índices Packages do noble:
+  `swaync` → `sway-notification-center` (o pacote Ubuntu 0.9.0 instala
+  o binário `swaync`, então o `exec-once = swaync` do `hyprland.conf`
+  não muda) e `glmark2` → `glmark2-wayland` (não existe binário
+  `glmark2` no noble; o fonte gera pacotes separados, e o de Wayland
+  é o `glmark2-wayland`, binário `/usr/bin/glmark2-wayland`).
+- **`build/packages-ppa.txt`** (novo, PPA `cppiber/hyprland`,
+  Constantin Piber, builds para noble — verificado em 2026-12-06 no
+  Launchpad e em `github.com/cpiber/hyprland-ppa`):
+  `hyprland` (0.57.2), `hyprlock`, `hypridle`, `hyprpaper`,
+  `hyprpolkitagent`, `xdg-desktop-portal-hyprland`.
+- **Dock**: `nwg-dock-hyprland` sai da lista de pacotes e é compilado
+  do fonte no host (precisa de `go`; o workflow instala `golang-go` no
+  runner). Sem Go, o build continua com aviso e a ISO sai sem dock —
+  Waybar + wofi continuam funcionando.
+- **`desktop/scripts/install-desktop.sh`**: mesma correção para a
+  instalação local (universe + PPA + dock opcional do fonte).
+
+### Verificação pacote a pacote (2026-12-06)
+
+Cada pacote de `build/packages.txt` foi conferido contra os índices
+`Packages` reais do Ubuntu 24.04 (noble + noble-updates +
+noble-security, espelho `azure.archive.ubuntu.com`) — não foi chute:
+o índice completo foi baixado e cada nome foi buscado nele. Resultado:
+
+| Pacote | Componente | Versão no noble |
+|---|---|---|
+| linux-image-generic, linux-headers-generic | main | 6.8.0-155.155 (updates) |
+| grub-efi-amd64, grub-pc-bin | main | 2.12-1ubuntu7.3 (updates) |
+| initramfs-tools | main | 0.142ubuntu25.8 (updates) |
+| linux-firmware | main | 20240318.git3b128b60.0ubuntu3.1 (updates) |
+| firmware-sof-signed | main | 2023.12.1-1ubuntu1.11 (updates) |
+| software-properties-common, gnupg | main | 0.99.49.4 / 2.4.4-2ubuntu17.6 (updates) |
+| nvidia-driver-550 | restricted | 550.163.01 (updates/security) |
+| nvidia-prime, nvidia-settings | main | 0.8.17.2 / 510.47.03-0ubuntu4.24.04.1 (updates) |
+| network-manager, bluez, pipewire, pipewire-pulse, wireplumber | main | 1.46.0-1ubuntu2.9 / 5.72-0ubuntu5.8 / 1.0.5-1ubuntu3.3 / 0.4.17-1ubuntu4.1 (updates) |
+| upower, tlp | main | 1.90.3-1 / 1.6.1-1ubuntu1 |
+| lm-sensors | universe | 1:3.6.0-9build1 |
+| pciutils, usbutils, curl, git, vim | main | 1:3.10.0 / 1:017 / 8.5.0-2ubuntu10.16 / 1:2.43.0-1ubuntu7.5 / 2:9.1.0016-1ubuntu7.20 (updates) |
+| casper | main | 1.498 |
+| calamares | universe | 3.3.5-0ubuntu4 |
+| power-profiles-daemon | main | 0.21-1ubuntu3 (updates) |
+| waybar | universe | 0.9.24-1build3 |
+| wofi | universe | 1.4.1-1build2 |
+| sway-notification-center | universe | 0.9.0-1build2 |
+| kitty | universe | 0.32.2-1ubuntu0.4 (updates) |
+| brightnessctl | universe | 0.5.1-3.1 |
+| policykit-1-gnome | universe | 0.105-7ubuntu5 |
+| flatpak | universe | 1.14.6-1ubuntu0.1 (updates) |
+| python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1 | main | 3.48.2-1 / 4.14.5+ds-0ubuntu0.10 (updates) / 1.5.0-1ubuntu2 |
+| timeshift | universe | 24.01.1-1build2 |
+| btrfs-progs | main | 6.6.3-1.1build2 |
+| mangohud | universe | 0.6.9.1-2build1 |
+| glmark2-wayland | universe | 2023.01+dfsg-1build2 |
+| mesa-utils | universe | 9.0.0-2 |
+
+**Não estão nesses índices** (confirmado pela mesma busca — zero
+ocorrências nos `Packages` do noble): `hyprland`, `hyprlock`,
+`hypridle`, `hyprpaper`, `xdg-desktop-portal-hyprland`,
+`nwg-dock-hyprland`, `lupin-casper`, `swaync` (o nome; o binário vem
+do `sway-notification-center`) e `glmark2` (o nome; o binário de
+Wayland é o `glmark2-wayland`).
+
+O PPA `cppiber/hyprland` não foi verificado por índice apt local
+(não há como baixar o índice do PPA sem adicioná-lo): foi verificado
+na página do Launchpad e no repositório de fontes
+`github.com/cpiber/hyprland-ppa` em 2026-12-06 (hyprland 0.57.2-1ppa3,
+hypridle 0.1.8-1ppa1, com diretórios para todos os 6 pacotes da lista
+do PPA). O `validate-packages.sh` é o teste que cobre o PPA de fato
+— ele adiciona o PPA num chroot e simula a instalação; se o PPA
+tiver parado de buildar para noble, ele falha ali com o nome do
+pacote, antes de qualquer tentativa no Actions.
+
+### A versão `v0.0.1b` do log
+
+O log mostrava `== FoxOS build v0.0.1b ==` com o `VERSION` do repo em
+`0.4.0`. Não é bug do script: **a versão da ISO vem da tag que
+disparou o build** (o Pedro rodou o workflow manualmente com a tag
+`0.0.1b`). O `build-iso.sh` agora normaliza a tag (`v0.4.1` →
+`0.4.1`, `Beta-0.0.1b` → `0.0.1b`) e **avisa** quando a tag difere do
+arquivo `VERSION`. Para release estável, use a tag `v0.4.1` (ou a
+versão do `VERSION`) — ou alinhe o `VERSION` no próximo commit.
+
+### Risco conhecido que continua: Hyprland 0.57 e o `hyprland.conf`
+
+O PPA entrega o Hyprland **0.57**, e a partir do Hyprland 0.55 a
+configuração é em **Lua** (o formato `hyprland.conf` em hyprlang foi
+removido — ver `docs/ANIMATIONS.md`). O `hyprland.conf` do FoxOS
+ainda é hyprlang. O build instala o compositor normalmente; a
+migração da configuração para Lua é trabalho futuro e precisa ser
+testada antes do primeiro boot gráfico real — se o Hyprland 0.57
+ignorar o `hyprland.conf`, o desktop sobe com a configuração padrão.
+
+### Como testar antes de disparar o workflow de novo
+
+```bash
+# so valida o passo do chroot (debootstrap + sources + PPA + apt),
+# sem gerar a ISO — demora alguns minutos, precisa de sudo + rede:
+sudo ./build/validate-packages.sh
+# ou: make validate-packages
+
+# build completo local (20-60 min):
+sudo ./build/build-iso.sh
+```
+
+Se o `validate-packages.sh` passar, o passo [2/5] do Actions passa
+também — o resto do build (squashfs + grub-mkrescue) já estava OK no
+log anterior: o debootstrap, o `make check` e o `apt-get update` do
+host funcionaram.
 
 ## Como gerar uma release com ISO
 
@@ -78,6 +232,7 @@ Abra a execução em **Actions → build-iso** e veja em qual passo parou:
 |---|---|---|
 | `Instalar dependencias` | apt instável / rede | Re-execute o workflow (Re-run jobs) |
 | `Build da ISO` — `debootstrap` | rede ou espelho Ubuntu fora | Re-execute; se persistir, troque o espelho em `build/build-iso.sh` |
+| `Build da ISO` — `Unable to locate package` / `no installation candidate` | sources do chroot sem universe/restricted, ou pacote fora do Ubuntu | Corrigido em 2026-12-06 (ver seção acima). Se voltar a acontecer, veja qual pacote: se for do PPA Hyprland, o PPA pode ter parado de buildar para noble; se for do Ubuntu, confira `build/packages.txt` |
 | `Build da ISO` — disco cheio | chroot + squashfs + ISO passam de ~14 GB | Veja "ISO maior que 2 GiB" abaixo; reduza `build/packages.txt` |
 | `Build da ISO` — `grub-mkrescue` | falta pacote grub no runner | O workflow já instala `grub-common grub-pc-bin grub-efi-amd64-bin`; se falhar, abra uma issue com o log |
 | `Verificar tamanho` — ISO > 2 GiB | pacotes demais (NVIDIA + firmware) | Veja abaixo |
