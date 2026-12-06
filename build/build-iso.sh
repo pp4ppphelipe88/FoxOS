@@ -7,14 +7,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$ROOT/build/work"
 CHROOT="$ROOT/build/chroot"
-OUT="$ROOT/out/foxos-0.2-amd64.iso"
+OUT="$ROOT/out/foxos-0.3-amd64.iso"
 CODENAME="noble"
 DRY_RUN=0
 [ "${1:-}" = "--dry-run" ] && DRY_RUN=1
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "FALTA: $1 (apt install $1)"; exit 1; }; }
 
-echo "== FoxOS build v0.2 =="
+echo "== FoxOS build v0.3 =="
 for t in debootstrap mksquashfs xorriso; do need "$t"; done
 [ "$DRY_RUN" = 1 ] && { echo "[dry-run] dependencias OK; nada foi baixado."; exit 0; }
 [ "$(id -u)" = 0 ] || { echo "Rode com sudo."; exit 1; }
@@ -39,6 +39,16 @@ chmod +x "$CHROOT/usr/local/bin/foxctl"
 cp -r "$ROOT/hardware/lenovo-loq/udev/"*.rules "$CHROOT/etc/udev/rules.d/" 2>/dev/null || true
 cp "$ROOT/hardware/lenovo-loq/modprobe/"*.conf "$CHROOT/etc/modprobe.d/" 2>/dev/null || true
 # Instalador Calamares (v0.2) + script de minimizar genie-like
+# Fox Store + Centro de Controle + OTA (v0.3)
+mkdir -p "$CHROOT/usr/share/foxos/store" "$CHROOT/usr/share/foxos/control-center" "$CHROOT/usr/share/foxos"
+cp "$ROOT/store/foxstore" "$CHROOT/usr/local/bin/foxstore"
+cp "$ROOT/store/catalog.json" "$ROOT/store/fox-store.py" "$CHROOT/usr/share/foxos/store/"
+cp "$ROOT/store/fox-store.desktop" "$CHROOT/usr/share/applications/fox-store.desktop"
+cp "$ROOT/control-center/fox-control-center.py" "$CHROOT/usr/share/foxos/control-center/"
+cp "$ROOT/control-center/fox-control-center.desktop" "$CHROOT/usr/share/applications/fox-control-center.desktop"
+cp "$ROOT/ota/fox-ota" "$CHROOT/usr/local/bin/fox-ota"
+cp "$ROOT/VERSION" "$CHROOT/usr/share/foxos/VERSION"
+chmod +x "$CHROOT/usr/local/bin/foxstore" "$CHROOT/usr/local/bin/fox-ota"
 mkdir -p "$CHROOT/etc/calamares/modules" "$CHROOT/etc/calamares/branding/foxos" "$CHROOT/etc/skel/.config/foxos" "$CHROOT/usr/share/applications" "$CHROOT/etc/skel/Desktop"
 cp "$ROOT/installer/calamares/settings.conf" "$CHROOT/etc/calamares/settings.conf"
 cp "$ROOT/installer/calamares/branding.desc" "$CHROOT/etc/calamares/branding/foxos/branding.desc"
@@ -59,12 +69,12 @@ cp "$CHROOT"/boot/vmlinuz-* "$WORK/iso/live/vmlinuz"
 cp "$CHROOT"/boot/initrd.img-* "$WORK/iso/live/initrd"
 cat > "$WORK/iso/boot/grub/grub.cfg" <<'GRUB'
 set timeout=5
-menuentry "FoxOS 0.2 Live" {
+menuentry "FoxOS 0.3 Live" {
   linux /live/vmlinuz boot=casper quiet splash ---
   initrd /live/initrd
 }
 GRUB
-xorriso -as mkisofs -r -V "FoxOS-0.2" -o "$OUT" \
+xorriso -as mkisofs -r -V "FoxOS-0.3" -o "$OUT" \
   -J -joliet-long -b boot/grub/i386-pc/eltorito.img -no-emul-boot \
   -boot-load-size 4 -boot-info-table --grub2-boot-info \
   -eltorito-alt-boot -e boot/grub/efi.img -no-emul-boot \
