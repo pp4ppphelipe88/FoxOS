@@ -57,8 +57,14 @@ policykit-1-gnome
 # Hyprland + ecossistema: NAO estao aqui — vao em build/packages-ppa.txt
 # (PPA cppiber/hyprland). O build-iso.sh instala essa lista num passo
 # separado, para uma falha do PPA nao confundir com falha do Ubuntu.
-# NVIDIA (RTX 3050) — driver proprietario (restricted) + PRIME
-nvidia-driver-550
+# NVIDIA (RTX 3050/4050/4060) — ver build/packages-nvidia.txt.
+# NAO colocar nvidia-driver-550 aqui: no noble-updates de hoje ele
+# e so um pacote de transicao (550.163.01, Depends: nvidia-driver-580)
+# e o 580 depende de nvidia-dkms-580 — o DKMS compilando dentro do
+# chroot quebrou o build no Actions em 2026-12-06 (ver
+# docs/ISO-RELEASES.md, "Falha 2026-12-06 (2)"). O driver entra num
+# passo separado do build-iso.sh, como modulos PRE-COMPILADOS
+# (linux-modules-nvidia-580-generic), sem DKMS.
 nvidia-prime
 nvidia-settings
 # Rede / bluetooth / som (main)
@@ -74,7 +80,7 @@ lm-sensors
 # fallback no `foxctl power status`, que continua funcionando sem ele
 # (cai para "sem gerenciador de energia detectado" so se o
 # power-profiles-daemon tambem estiver ausente — ele esta na lista).
-pciutils usbutils curl git vim
+pciutils usbutils curl git vim zstd
 # Live (main/universe) — sem lupin-casper (removido do arquivo)
 casper
 # Instalador grafico (v0.2, universe)
