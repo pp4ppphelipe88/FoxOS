@@ -1,4 +1,4 @@
-# Lenovo LOQ — notas de hardware (FoxOS v0.1)
+# Lenovo LOQ — notas de hardware (FoxOS v0.2)
 
 Modelos-alvo: **LOQ-E / Essential / Gaming 3i**, incluindo o **LOQ 15IAX9E**.
 
@@ -24,5 +24,7 @@ Modelos-alvo: **LOQ-E / Essential / Gaming 3i**, incluindo o **LOQ 15IAX9E**.
 ## Arquivos aqui
 
 - `detect-loq.sh` — detecta modelo, GPUs, Wi-Fi e touchpad; imprime relatório.
+- Ventoinha: ver `docs/FAN.md` — leitura real via hwmon quando houver driver;
+  sem curva EC manual no kernel padrão.
 - `udev/99-loq-peripherals.rules` — permissões/quirks de touchpad e controle de energia USB.
 - `modprobe/nvidia-foxos.conf` — opções do driver NVIDIA (modeset, PRIME).
