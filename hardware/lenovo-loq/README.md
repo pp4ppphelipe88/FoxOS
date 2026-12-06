@@ -1,0 +1,28 @@
+# Lenovo LOQ — notas de hardware (FoxOS v0.1)
+
+Modelos-alvo: **LOQ-E / Essential / Gaming 3i**, incluindo o **LOQ 15IAX9E**.
+
+## LOQ 15IAX9E (referência do projeto)
+
+| Componente | Detalhe | Status no Linux |
+|---|---|---|
+| CPU | Intel Core i5-12450HX (Alder Lake-HX, 8C/12T) | Suportado (kernel 6.8+) |
+| GPU dGPU | NVIDIA RTX 3050 6 GB (device 0x25A2) | Driver proprietário 550 + PRIME |
+| GPU iGPU | Intel UHD (Alder Lake-S/HX) | `i915`, Wayland OK |
+| RAM | 16 GB DDR5 | OK |
+| SSD | 512 GB NVMe | OK |
+| Wi-Fi | Realtek / MediaTek / Intel (varia por lote) | `linux-firmware` — ver `detect-loq.sh` |
+| Touchpad | I2C HID | `hid-multitouch`; se falhar, ver udev rules |
+| BIOS | Só **Híbrido** ou **Integrado** — **não há dGPU-only** | Gerenciar via `foxctl gpu` (prime-select) |
+
+## BIOS recomendado
+
+- Modo gráfico: **Híbrido** (padrão) — o FoxOS desliga a NVIDIA quando não precisa.
+- **VMD: desligado** (com VMD ligado o Linux não enxerga o NVMe/GPU direito sem driver).
+- Above 4G Decoding: ligado. CSM: desligado. Secure Boot: desligado (v0.1).
+
+## Arquivos aqui
+
+- `detect-loq.sh` — detecta modelo, GPUs, Wi-Fi e touchpad; imprime relatório.
+- `udev/99-loq-peripherals.rules` — permissões/quirks de touchpad e controle de energia USB.
+- `modprobe/nvidia-foxos.conf` — opções do driver NVIDIA (modeset, PRIME).
