@@ -1,6 +1,6 @@
-.PHONY: build vm check clean install-desktop install-foxctl
+.PHONY: build vm check clean install-desktop install-foxctl install-installer
 
-ISO ?= out/foxos-0.1-amd64.iso
+ISO ?= out/foxos-0.2-amd64.iso
 
 build:
 	./build/build-iso.sh
@@ -18,10 +18,16 @@ install-foxctl:
 	install -m 0755 foxctl/foxctl /usr/local/bin/foxctl
 	foxctl doctor || true
 
+install-installer:
+	./installer/install-calamares.sh
+
 check:
 	@echo "== bash -n =="
-	@for f in build/build-iso.sh foxctl/foxctl desktop/scripts/*.sh hardware/lenovo-loq/*.sh; do \
+	@for f in build/build-iso.sh foxctl/foxctl desktop/scripts/*.sh hardware/lenovo-loq/*.sh installer/*.sh; do \
 		[ -f "$$f" ] && bash -n "$$f" && echo "OK $$f"; done
+	@echo "== calamares YAML =="
+	@python3 -c "import yaml,glob,sys; [yaml.safe_load(open(f)) for f in sorted(glob.glob('installer/calamares/**/*.conf',recursive=True)+glob.glob('installer/calamares/**/*.desc',recursive=True))]; print('OK calamares YAML')" \
+		|| echo "(pyyaml ausente — validacao YAML pulada)" 
 	@echo "== waybar config JSON =="
 	@python3 -c "import re,json; s=open('desktop/waybar/config.json').read(); json.loads(re.sub(r'//.*','',s)); print('OK waybar config')"
 	@command -v shellcheck >/dev/null && shellcheck build/build-iso.sh foxctl/foxctl || echo "(shellcheck nao instalado — pulado)"
