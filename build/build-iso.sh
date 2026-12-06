@@ -7,14 +7,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$ROOT/build/work"
 CHROOT="$ROOT/build/chroot"
-OUT="$ROOT/out/foxos-0.3-amd64.iso"
+OUT="$ROOT/out/foxos-0.4-amd64.iso"
 CODENAME="noble"
 DRY_RUN=0
 [ "${1:-}" = "--dry-run" ] && DRY_RUN=1
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "FALTA: $1 (apt install $1)"; exit 1; }; }
 
-echo "== FoxOS build v0.3 =="
+echo "== FoxOS build v0.4 =="
 for t in debootstrap mksquashfs xorriso; do need "$t"; done
 [ "$DRY_RUN" = 1 ] && { echo "[dry-run] dependencias OK; nada foi baixado."; exit 0; }
 [ "$(id -u)" = 0 ] || { echo "Rode com sudo."; exit 1; }
@@ -57,6 +57,16 @@ cp "$ROOT/installer/foxos-installer.desktop" "$CHROOT/usr/share/applications/fox
 cp "$ROOT/installer/foxos-installer.desktop" "$CHROOT/etc/skel/Desktop/" 2>/dev/null || true
 cp "$ROOT/desktop/scripts/minimize.sh" "$CHROOT/etc/skel/.config/foxos/minimize.sh"
 chmod +x "$CHROOT/etc/skel/.config/foxos/minimize.sh"
+# Temas + benchmarks + hyprglass (v0.4)
+mkdir -p "$CHROOT/usr/share/foxos/desktop/themes" "$CHROOT/usr/share/foxos/wallpapers" "$CHROOT/usr/share/foxos/desktop/hyprglass"
+cp "$ROOT/desktop/themes/theme-dark.conf" "$ROOT/desktop/themes/theme-light.conf" "$CHROOT/usr/share/foxos/desktop/themes/"
+cp "$ROOT/desktop/waybar/style-light.css" "$CHROOT/etc/skel/.config/foxos/style-light.css"
+cp "$ROOT/desktop/wallpapers/fox-dark.svg" "$ROOT/desktop/wallpapers/fox-light.svg" "$CHROOT/usr/share/foxos/wallpapers/"
+cp "$ROOT/desktop/hyprland/hyprglass/install-hyprglass.sh" "$ROOT/desktop/hyprland/hyprglass/README.md" "$CHROOT/usr/share/foxos/desktop/hyprglass/"
+cp "$ROOT/benchmarks/fox-bench" "$CHROOT/usr/local/bin/fox-bench"
+chmod +x "$CHROOT/usr/local/bin/fox-bench" "$CHROOT/usr/share/foxos/desktop/hyprglass/install-hyprglass.sh"
+cp "$ROOT/desktop/hyprland/hyprland.conf" "$CHROOT/etc/skel/.config/hypr/hyprland.conf"
+cp "$ROOT/hardware/lenovo-loq/ryzen.md" "$CHROOT/usr/share/foxos/ryzen.md" 2>/dev/null || true
 echo 'foxos' > "$CHROOT/etc/hostname"
 
 echo "[4/5] squashfs ..."
@@ -69,12 +79,12 @@ cp "$CHROOT"/boot/vmlinuz-* "$WORK/iso/live/vmlinuz"
 cp "$CHROOT"/boot/initrd.img-* "$WORK/iso/live/initrd"
 cat > "$WORK/iso/boot/grub/grub.cfg" <<'GRUB'
 set timeout=5
-menuentry "FoxOS 0.3 Live" {
+menuentry "FoxOS 0.4 Live" {
   linux /live/vmlinuz boot=casper quiet splash ---
   initrd /live/initrd
 }
 GRUB
-xorriso -as mkisofs -r -V "FoxOS-0.3" -o "$OUT" \
+xorriso -as mkisofs -r -V "FoxOS-0.4" -o "$OUT" \
   -J -joliet-long -b boot/grub/i386-pc/eltorito.img -no-emul-boot \
   -boot-load-size 4 -boot-info-table --grub2-boot-info \
   -eltorito-alt-boot -e boot/grub/efi.img -no-emul-boot \
