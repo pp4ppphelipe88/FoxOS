@@ -1,6 +1,7 @@
 .PHONY: build vm check clean install-desktop install-foxctl install-installer install-store install-control-center install-ota install-theme install-bench
 
-ISO ?= out/foxos-0.4-amd64.iso
+VERSION := $(shell cat VERSION 2>/dev/null || echo 0.4.0)
+ISO ?= out/foxos-$(VERSION)-amd64.iso
 
 build:
 	./build/build-iso.sh
@@ -34,6 +35,9 @@ check:
 	@echo "== calamares YAML =="
 	@python3 -c "import yaml,glob,sys; [yaml.safe_load(open(f)) for f in sorted(glob.glob('installer/calamares/**/*.conf',recursive=True)+glob.glob('installer/calamares/**/*.desc',recursive=True))]; print('OK calamares YAML')" \
 		|| echo "(pyyaml ausente — validacao YAML pulada)" 
+	@echo "== workflows YAML (.github/workflows) =="
+	@python3 -c "import yaml,glob; [yaml.safe_load(open(f)) for f in sorted(glob.glob('.github/workflows/*.yml'))]; print('OK workflows YAML')" \
+		|| echo "(pyyaml ausente — validacao YAML pulada)"
 	@echo "== waybar config JSON =="
 	@python3 -c "import re,json; s=open('desktop/waybar/config.json').read(); json.loads(re.sub(r'//.*','',s)); print('OK waybar config')"
 	@command -v shellcheck >/dev/null && shellcheck build/build-iso.sh foxctl/foxctl || echo "(shellcheck nao instalado — pulado)"
