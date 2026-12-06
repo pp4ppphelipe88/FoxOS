@@ -87,7 +87,7 @@ o índice completo foi baixado e cada nome foi buscado nele. Resultado:
 | linux-firmware | main | 20240318.git3b128b60.0ubuntu3.1 (updates) |
 | firmware-sof-signed | main | 2023.12.1-1ubuntu1.11 (updates) |
 | software-properties-common, gnupg | main | 0.99.49.4 / 2.4.4-2ubuntu17.6 (updates) |
-| nvidia-driver-550 | restricted | 550.163.01 (updates/security) |
+| nvidia-driver-550 | restricted | 550.163.01 (updates/security) — **transição**: `Depends: nvidia-driver-580`; pedir 550 instala o 580 + DKMS. **Removido da lista em 2026-12-06** (ver "Falha 2026-12-06 (2)"); o driver agora entra como módulos pré-compilados (`linux-modules-nvidia-580-generic`, 6.8.0-155.155) + userspace 580 |
 | nvidia-prime, nvidia-settings | main | 0.8.17.2 / 510.47.03-0ubuntu4.24.04.1 (updates) |
 | network-manager, bluez, pipewire, pipewire-pulse, wireplumber | main | 1.46.0-1ubuntu2.9 / 5.72-0ubuntu5.8 / 1.0.5-1ubuntu3.3 / 0.4.17-1ubuntu4.1 (updates) |
 | upower | main | 1.90.3-1 |
@@ -136,6 +136,72 @@ do PPA). O `validate-packages.sh` é o teste que cobre o PPA de fato
 — ele adiciona o PPA num chroot e simula a instalação; se o PPA
 tiver parado de buildar para noble, ele falha ali com o nome do
 pacote, antes de qualquer tentativa no Actions.
+
+## Falha 2026-12-06 (2): DKMS da NVIDIA quebra o build (corrigida)
+
+### O que aconteceu
+
+A run "build ISO + release" falhou em 5m18s no passo "Build da ISO",
+no fim do passo [2/5] do chroot:
+
+```
+W: No zstd in /usr/bin:/sbin:/bin, using gzip
+Processing triggers for libc-bin (2.39-0ubuntu8) ...
+Errors were encountered while processing:
+ nvidia-dkms-580
+ nvidia-driver-580
+ nvidia-driver-550
+E: Sub-process /usr/bin/dpkg returned an error code (1)
+Error: Process completed with exit code 100.
+```
+
+Os passos seguintes (Checksum, Upload da ISO, Verificar tamanho,
+Publicar release) foram pulados.
+
+### Causa raiz
+
+| # | Problema | Detalhe |
+|---|---|---|
+| 1 | **`nvidia-driver-550` não é mais o driver 550** | No noble-updates de hoje, `nvidia-driver-550` (550.163.01) é só um pacote de transição: `Depends: nvidia-driver-580`. Pedir "550" instala o 580 — não existe mais driver 550 de verdade no noble. (Confirmado nos índices `Packages` reais do noble-updates/restricted.) |
+| 2 | **O 580 depende de DKMS, e DKMS não funciona num chroot** | `nvidia-driver-580` depende de `nvidia-dkms-580`. O postinst do DKMS (`/usr/lib/dkms/common.postinst`, dkms 3.0.11) compila o módulo do kernel dentro do chroot — e lá dentro `uname -r` é o kernel do **host** do runner, cujos headers não estão no chroot. A compilação falha, o dpkg marca erro nos 3 pacotes e o build morre com exit 100. (Confirmado lendo o postinst real do pacote `nvidia-dkms-580` 580.196.07 e o `common.postinst` do dkms — não foi chute.) |
+| 3 | **A foto não mostra o erro de compilação em si** | O trecho visível só tem o fim (o erro do dpkg). As linhas do erro de compilação do DKMS ficaram acima do visível — por isso o erro exato de compilação não foi visto. A correção não depende dele: **nada mais compila módulo de kernel dentro do chroot**. |
+
+### O que foi corrigido
+
+- **`build/packages-nvidia.txt` (novo)**: `linux-modules-nvidia-580-generic`
+  (módulos **pré-compilados** para o kernel stock `linux-image-generic`
+  6.8.0-155) + userspace do driver 580 (`libnvidia-gl-580`,
+  `libnvidia-compute-580`, `nvidia-utils-580`, `nvidia-kernel-common-580`).
+  Nenhum deles depende de DKMS — é o mesmo mecanismo da ISO oficial
+  do Ubuntu.
+- **`build/packages.txt`**: `nvidia-driver-550` removido (era ele que
+  puxava o DKMS); `zstd` adicionado (tira o aviso `No zstd ...
+  using gzip` do update-initramfs).
+- **`build/build-iso.sh`**: monta `/proc`, `/sys`, `/dev` e `/dev/pts`
+  no chroot antes do `apt install` (vários postinsts precisam deles) e
+  desmonta antes do squashfs; instala a NVIDIA num passo separado,
+  depois de kernel + headers já configurados; verifica que o módulo
+  pré-compilado `nvidia.ko` existe e que `/var/lib/dkms/nvidia` **não**
+  existe no chroot.
+- **`build/validate-packages.sh`**: simula as 3 listas e **falha** se
+  `nvidia-dkms` aparecer no conjunto a instalar.
+- **Pós-instalação**: o metapacote `linux-modules-nvidia-580-generic`
+  acompanha o kernel via apt (a cada update de kernel, o apt instala
+  os módulos pré-compilados do kernel novo) — não precisa de DKMS para
+  kernel stock. Se o usuário trocar de kernel ou quiser DKMS,
+  `foxctl drivers` (`ubuntu-drivers autoinstall`) instala o driver
+  completo no sistema já instalado, onde `uname -r` é o kernel instalado.
+
+### Verificação (2026-12-06)
+
+Simulação `apt-get install -s --no-install-recommends` com os índices
+reais do noble (noble + noble-updates + noble-security): **353 pacotes,
+exit 0**, com `linux-modules-nvidia-580-6.8.0-155-generic` +
+`linux-objects-nvidia-580-6.8.0-155-generic` instalados e **zero**
+ocorrências de `nvidia-dkms` (o `nvidia-driver-580` só aparece na lista
+de "Suggested packages", que o `--no-install-recommends` não instala).
+Simulação valida resolução, não postinst — a proteção real é não
+instalar DKMS nenhum.
 
 ### A versão `v0.0.1b` do log
 
@@ -243,6 +309,7 @@ Abra a execução em **Actions → build-iso** e veja em qual passo parou:
 | `Instalar dependencias` | apt instável / rede | Re-execute o workflow (Re-run jobs) |
 | `Build da ISO` — `debootstrap` | rede ou espelho Ubuntu fora | Re-execute; se persistir, troque o espelho em `build/build-iso.sh` |
 | `Build da ISO` — `Unable to locate package` / `no installation candidate` | sources do chroot sem universe/restricted, ou pacote fora do Ubuntu | Corrigido em 2026-12-06 (ver seção acima). Se voltar a acontecer, veja qual pacote: se for do PPA Hyprland, o PPA pode ter parado de buildar para noble; se for do Ubuntu, confira `build/packages.txt` |
+| `Build da ISO` — `Errors were encountered while processing: nvidia-dkms-580 / nvidia-driver-580 / nvidia-driver-550`, exit 100 | DKMS compilando módulo dentro do chroot (`uname -r` = kernel do host do runner) | Corrigido em 2026-12-06 (ver "Falha 2026-12-06 (2)"): driver NVIDIA agora entra como módulos pré-compilados, sem DKMS. Se voltar, confira se algum pacote voltou a puxar `nvidia-dkms` (`validate-packages.sh` falha nesse caso) |
 | `Build da ISO` — disco cheio | chroot + squashfs + ISO passam de ~14 GB | Veja "ISO maior que 2 GiB" abaixo; reduza `build/packages.txt` |
 | `Build da ISO` — `grub-mkrescue` | falta pacote grub no runner | O workflow já instala `grub-common grub-pc-bin grub-efi-amd64-bin`; se falhar, abra uma issue com o log |
 | `Verificar tamanho` — ISO > 2 GiB | pacotes demais (NVIDIA + firmware) | Veja abaixo |
