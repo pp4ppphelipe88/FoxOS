@@ -8,7 +8,9 @@ grub-pc-bin grub-efi-amd64-bin mtools dosfstools python3-yaml`.
 ## Como funciona (`build-iso.sh`)
 
 1. `debootstrap --variant=minbase noble chroot/` — sistema mínimo.
-2. Dentro do chroot: instala kernel, `packages.txt`, drivers NVIDIA, firmware LOQ.
+2. Dentro do chroot: instala kernel, `packages.txt`, NVIDIA (módulos
+   pré-compilados, `packages-nvidia.txt` — sem DKMS, ver abaixo),
+   PPA Hyprland (`packages-ppa.txt`), firmware LOQ.
 3. Copia `desktop/`, `foxctl/` e `installer/` (Calamares) para dentro da imagem
    (`/etc/skel` + `/usr/local/bin` + `/etc/calamares`).
 4. `mksquashfs` do chroot para `filesystem.squashfs`.
@@ -28,13 +30,24 @@ ver [`docs/ISO-RELEASES.md`](../docs/ISO-RELEASES.md) e o workflow
 
 ## Pacotes
 
-Ver `packages.txt` (só Ubuntu: main/universe/restricted) e
+Ver `packages.txt` (só Ubuntu: main/universe/restricted),
+`packages-nvidia.txt` (NVIDIA pré-compilada, sem DKMS) e
 `packages-ppa.txt` (PPA `cppiber/hyprland`: hyprland, hyprlock,
 hypridle, hyprpaper, hyprpolkitagent, `xdg-desktop-portal-hyprland`).
 O `build-iso.sh` habilita os 4 componentes do Ubuntu dentro do
 chroot e adiciona o PPA antes de instalar — o debootstrap sozinho
 só cria sources com `main`, e foi isso que quebrou o build no
 Actions em 2026-12-06 (ver `docs/ISO-RELEASES.md`).
+
+**NVIDIA sem DKMS:** o `nvidia-driver-550` de hoje é só um pacote de
+transição para o `nvidia-driver-580`, que depende de
+`nvidia-dkms-580` — e o DKMS compilando dentro do chroot quebrou o
+build no Actions em 2026-12-06 (exit 100). Por isso o driver entra
+como módulos **pré-compilados** (`linux-modules-nvidia-580-generic`,
+para o kernel stock 6.8.0-155) + userspace 580, num passo separado
+do `build-iso.sh`, e o `validate-packages.sh` falha se `nvidia-dkms`
+aparecer no conjunto a instalar. Detalhes em
+`docs/ISO-RELEASES.md` ("Falha 2026-12-06 (2)").
 
 Pacotes que **não** vão na lista (e por quê): `lupin-casper`
 (removido do arquivo do Ubuntu, LP #1960457 — usar só `casper`) e
