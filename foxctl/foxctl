@@ -4,6 +4,9 @@
 #   status | gpu [hybrid|integrated|nvidia|status] | fan [auto|quiet|balanced|performance|status|probe]
 #   run [--gpu|--igpu] <comando...> | power [balanced|performance|powersave|status]
 #   brightness [0-100|status] | battery | drivers | update | doctor
+#   store <args...> | control-center | ota <args...>
+# v0.3: store/control-center/ota delegam para foxstore, fox-control-center
+# e fox-ota (ver docs/STORE.md, docs/CONTROL-CENTER.md, docs/OTA.md).
 # v0.2: fan status/probe leem RPM/temperaturas reais via hwmon quando algum
 # driver expuser (ex.: yogafan); controle de ventoinha e indireto, via
 # power-profiles-daemon — nao existe curva EC manual no kernel padrao
@@ -19,7 +22,21 @@ need_root() { [ "$(id -u)" = 0 ] || [ "$DRY_RUN" = 1 ] || die "precisa de root/s
 cmd="${1:-help}"
 case "$cmd" in
 help|--help|-h)
-  sed -n '2,10p' "$0"; echo; echo "Comandos: status gpu fan run power brightness battery drivers update doctor";;
+  sed -n '2,11p' "$0"; echo; echo "Comandos: status gpu fan run power brightness battery drivers update doctor store control-center ota";;
+store)
+  shift
+  if command -v foxstore >/dev/null; then exec foxstore "$@";
+  elif [ -x "$(dirname "$0")/../store/foxstore" ]; then exec python3 "$(dirname "$0")/../store/foxstore" "$@";
+  else die "foxstore nao instalado (make install-store)"; fi;;
+control-center)
+  if command -v fox-control-center >/dev/null; then exec fox-control-center;
+  elif [ -x "$(dirname "$0")/../control-center/fox-control-center.py" ]; then exec python3 "$(dirname "$0")/../control-center/fox-control-center.py";
+  else die "centro de controle nao instalado (make install-control-center)"; fi;;
+ota)
+  shift
+  if command -v fox-ota >/dev/null; then exec fox-ota "$@";
+  elif [ -x "$(dirname "$0")/../ota/fox-ota" ]; then exec "$(dirname "$0")/../ota/fox-ota" "$@";
+  else die "fox-ota nao instalado (make install-ota)"; fi;;
 status)
   echo "== FoxOS / LOQ =="
   grep -m1 'Model' /proc/cpuinfo 2>/dev/null || true
@@ -151,6 +168,9 @@ doctor)
   echo "== foxctl doctor =="
   for t in prime-select nvidia-smi brightnessctl upower powerprofilesctl sensors; do
     command -v "$t" >/dev/null && echo "OK   $t" || echo "FALTA $t"
+  done
+  for t in foxstore fox-ota flatpak timeshift; do
+    command -v "$t" >/dev/null && echo "OK   $t (fase 3)" || echo "FALTA $t (fase 3)"
   done
   fan_found=0
   for hw in /sys/class/hwmon/hwmon*/fan*_input; do [ -r "$hw" ] && fan_found=1; done
