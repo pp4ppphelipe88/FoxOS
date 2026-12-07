@@ -178,16 +178,12 @@ verify_pkg hyprlock
 verify_pkg hypridle
 verify_pkg calamares
 verify_pkg flatpak
-# AVISO (nao falha o build): corrigir a checagem NAO basta para o
-# desktop subir certo. O Hyprland 0.57 removeu o formato hyprland.conf
-# (hyprlang) — so Lua (hyprland.lua). O hyprland.conf do FoxOS ainda e
-# hyprlang, entao o Hyprland 0.57 vai IGNORA-LO e subir com a config
-# padrao dele: sem waybar/dock no exec-once, sem os atalhos e sem o
-# tema do FoxOS. A migracao para hyprland.lua e trabalho pendente —
-# ver docs/ISO-RELEASES.md ("Falha 2026-12-06 (3)").
+# Hyprland 0.57 removeu o formato hyprland.conf (hyprlang) — so Lua.
+# O FoxOS agora ships desktop/hyprland/hyprland.lua (API hl.*) junto com
+# o .conf legado; o build copia os dois para o skel (passo [3/5]) e o
+# 0.57 le o .lua. So avisa a versao instalada, sem falhar o build.
 HYPR_VERSION="$(chroot "$CHROOT" dpkg-query -W -f='${Version}' hyprland 2>/dev/null || echo "?")"
-echo "AVISO: Hyprland $HYPR_VERSION no chroot — .conf (hyprlang) nao e mais lido pelo Hyprland 0.57+."
-echo "AVISO: migre desktop/hyprland/hyprland.conf para hyprland.lua antes do primeiro boot grafico (docs/ISO-RELEASES.md)."
+echo "INFO: Hyprland $HYPR_VERSION no chroot — config Lua em desktop/hyprland/hyprland.lua."
 # NVIDIA: o modulo pre-compilado tem que existir e NENHUM DKMS da
 # NVIDIA pode ter sido instalado — e o que quebrou o build de 2026-12-06.
 find "$CHROOT/lib/modules" -name 'nvidia.ko*' -print -quit | grep -q . \
@@ -226,13 +222,16 @@ cp "$ROOT/desktop/scripts/minimize.sh" "$CHROOT/etc/skel/.config/foxos/minimize.
 chmod +x "$CHROOT/etc/skel/.config/foxos/minimize.sh"
 # Temas + benchmarks + hyprglass (v0.4)
 mkdir -p "$CHROOT/usr/share/foxos/desktop/themes" "$CHROOT/usr/share/foxos/wallpapers" "$CHROOT/usr/share/foxos/desktop/hyprglass"
-cp "$ROOT/desktop/themes/theme-dark.conf" "$ROOT/desktop/themes/theme-light.conf" "$CHROOT/usr/share/foxos/desktop/themes/"
+cp "$ROOT/desktop/themes/theme-dark.conf" "$ROOT/desktop/themes/theme-light.conf" "$ROOT/desktop/themes/theme-dark.lua" "$ROOT/desktop/themes/theme-light.lua" "$CHROOT/usr/share/foxos/desktop/themes/"
 cp "$ROOT/desktop/waybar/style-light.css" "$CHROOT/etc/skel/.config/foxos/style-light.css"
 cp "$ROOT/desktop/wallpapers/fox-dark.svg" "$ROOT/desktop/wallpapers/fox-light.svg" "$CHROOT/usr/share/foxos/wallpapers/"
 cp "$ROOT/desktop/hyprland/hyprglass/install-hyprglass.sh" "$ROOT/desktop/hyprland/hyprglass/README.md" "$CHROOT/usr/share/foxos/desktop/hyprglass/"
 cp "$ROOT/benchmarks/fox-bench" "$CHROOT/usr/local/bin/fox-bench"
 chmod +x "$CHROOT/usr/local/bin/fox-bench" "$CHROOT/usr/share/foxos/desktop/hyprglass/install-hyprglass.sh"
 cp "$ROOT/desktop/hyprland/hyprland.conf" "$CHROOT/etc/skel/.config/hypr/hyprland.conf"
+cp "$ROOT/desktop/hyprland/hyprland.lua" "$CHROOT/etc/skel/.config/hypr/hyprland.lua"
+mkdir -p "$CHROOT/etc/skel/.config/foxos"
+cp "$ROOT/desktop/themes/theme-dark.lua" "$CHROOT/etc/skel/.config/foxos/theme.lua"
 cp "$ROOT/hardware/lenovo-loq/ryzen.md" "$CHROOT/usr/share/foxos/ryzen.md" 2>/dev/null || true
 # Dock nwg-dock-hyprland: NAO existe pacote no Ubuntu 24.04 (so
 # Arch/openSUSE; o upstream instala compilando do fonte: Go + gtk3 +
@@ -263,15 +262,47 @@ echo "[4/5] squashfs ..."
 mksquashfs "$CHROOT" "$WORK/filesystem.squashfs" -comp xz -noappend
 
 echo "[5/5] ISO (grub-mkrescue: BIOS + UEFI) ..."
-mkdir -p "$WORK/iso/live" "$WORK/iso/boot/grub"
-cp "$WORK/filesystem.squashfs" "$WORK/iso/live/filesystem.squashfs"
-cp "$CHROOT"/boot/vmlinuz-* "$WORK/iso/live/vmlinuz"
-cp "$CHROOT"/boot/initrd.img-* "$WORK/iso/live/initrd"
+# FALHA 2026-12-07 (6) — boot em loop no LOQ via Ventoy (ver
+# docs/ISO-RELEASES.md): a ISO bootava o kernel, mas o casper
+# (initramfs) entrava em loop infinito tentando montar cada particao
+# em /cdrom e nunca achava o live filesystem:
+#   mount: mounting /dev/nvme0n1p3 on /cdrom failed: No such device
+#   mount: mounting /dev/sda1 on /cdrom failed: No such device
+#   stdin: Invalid argument
+# CAUSA RAIZ: o squashfs estava em /live/filesystem.squashfs e o
+# grub.cfg passava so `boot=casper`, sem live-media-path. Mas o casper
+# 1.498 (noble) procura o live filesystem SEMPRE em
+# $LIVE_MEDIA_PATH/*.squashfs, e o default e LIVE_MEDIA_PATH=casper
+# (scripts/casper, linha 8: `LIVE_MEDIA_PATH=casper`; a funcao
+# is_casper_path() so aceita `$path/casper/*.squashfs`). A ISO nao
+# tinha diretorio /casper nenhum, entao is_casper_path() era falso
+# para TODOS os dispositivos, find_livefs() nunca retornava e o
+# mountroot() repetia a varredura 60x (o bloco da foto).
+# O Ventoy agrava de dois jeitos: (1) ele reconhece ISOs Ubuntu pelo
+# layout /casper (kernel em /casper/vmlinuz) e injeta o caminho da ISO
+# (iso-scan/filename) para elas — com /live ele nao reconhece o tipo e
+# cai no boot generico via grub.cfg, sem apontar para a ISO; (2) a ISO
+# fica na particao exFAT do pendrive Ventoy, e o exFAT NAO esta na
+# lista de filesystems que o casper aceita (is_supported_fs():
+# ext2/3/4, xfs, jfs, reiserfs, vfat, ntfs, iso9660, btrfs, udf) — ou
+# seja, mesmo a varredura nao enxerga a particao onde a ISO esta.
+# CORRECAO (um unico mecanismo): adotar o layout padrao do Ubuntu
+# live — tudo em /casper (squashfs + vmlinuz + initrd). Isso tambem
+# alinha o build com o instalador: o Calamares ja esperava
+# /cdrom/casper/filesystem.squashfs (installer/calamares/modules/
+# unpackfs.conf) — so o build usava /live. Nao e preciso
+# live-media-path nem iso-scan/filename: com /casper o Ventoy injeta
+# o caminho da ISO sozinho, e num pendrive gravado em DD o casper
+# acha /casper direto no dispositivo iso9660.
+mkdir -p "$WORK/iso/casper" "$WORK/iso/boot/grub"
+cp "$WORK/filesystem.squashfs" "$WORK/iso/casper/filesystem.squashfs"
+cp "$CHROOT"/boot/vmlinuz-* "$WORK/iso/casper/vmlinuz"
+cp "$CHROOT"/boot/initrd.img-* "$WORK/iso/casper/initrd"
 cat > "$WORK/iso/boot/grub/grub.cfg" <<GRUB
 set timeout=5
 menuentry "FoxOS $VERSION Live" {
-  linux /live/vmlinuz boot=casper quiet splash ---
-  initrd /live/initrd
+  linux /casper/vmlinuz boot=casper quiet splash ---
+  initrd /casper/initrd
 }
 GRUB
 grub-mkrescue -o "$OUT" "$WORK/iso" -- -volid "FoxOS-${VERSION}"
