@@ -6,13 +6,11 @@ página de **Releases** do repositório. Não é preciso compilar no seu
 notebook.
 
 > ⚠️ Honestidade: o workflow e o script de build foram escritos e
-> validados em sintaxe, mas **nenhuma ISO foi gerada ainda** — nem no
-> GitHub nem localmente. A primeira release vai ser o primeiro teste
-> real do build completo (ver "Se o workflow falhar").
->
-> A primeira tentativa real (06/12/2026, tag `0.0.1b`) falhou no passo
-> [2/5] do chroot — ver "Falha 2026-12-06: pacotes não encontrados"
-> abaixo. A causa raiz já foi corrigida no `build-iso.sh`.
+> validados em sintaxe, e a **primeira ISO foi gerada em 07/12/2026**
+> (run 47820286146, `foxos-0.0.1b-amd64.iso`, 2,0 GB) — mas o passo
+> de checksum quebrou por permissão e a release **não foi publicada**
+> (ver "Falha 2026-12-07 (5)" abaixo). Nenhuma ISO foi baixada ou
+> testada em VM ainda.
 
 ## Falha 2026-12-06: pacotes não encontrados (corrigida)
 
@@ -354,6 +352,92 @@ O aviso da falha (3) continua valendo: destravar o build não faz o
 desktop subir com a cara do FoxOS — ainda falta a migração para
 `hyprland.lua` (Hyprland 0.57 não lê `.conf`).
 
+## Falha 2026-12-07 (5): a ISO GEROU, mas o checksum quebrou — "SHA256SUMS: Permission denied" (corrigida)
+
+### O que aconteceu — a primeira ISO existe!
+
+A run 47820286146 (job 146632749372, tag `0.0.1b`) falhou em 10m27s,
+mas **pela primeira vez o passo "Build da ISO" passou inteiro**:
+
+```
+xorriso : UPDATE : 95.59% done
+ISO image produced: 1018789 sectors
+Written to medium : 1018789 sectors at LBA 0
+Writing to 'stdio:/home/runner/work/FoxOS/FoxOS/out/foxos-0.0.1b-amd64.iso' completed successfully.
+OK: '/home/runner/work/FoxOS/FoxOS/out/foxos-0.0.1b-amd64.iso' completed successfully.
+-rw-r--r-- 1 root root 2.0G Dec  7 12:38 /home/runner/work/FoxOS/FoxOS/out/foxos-0.0.1b-amd64.iso
+```
+
+O passo seguinte, "Checksum + listar artefatos", falhou:
+
+```
+Run ls -lh out/
+total 2.0G
+-rw-r--r-- 1 root root 2.0G Dec  7 12:38 foxos-0.0.1b-amd64.iso
+/home/runner/work/_temp/7d07abc5-6af8-4099-ab09-3a3317fc6515.sh: line 2: SHA256SUMS: Permission denied
+Error: Process completed with exit code 1.
+```
+
+Os passos seguintes foram pulados: Upload da ISO como artefato
+(backup), Verificar tamanho e Publicar release — ou seja, **a ISO
+foi gerada no runner, mas não foi publicada em lugar nenhum e se
+perdeu quando o runner foi descartado**. Não há ISO para baixar
+dessa run.
+
+### Causa raiz (confirmada pelo próprio log)
+
+O log mostra a causa na mesma linha do `ls`: a ISO é
+`-rw-r--r-- 1 root root root` — **o `out/` e a ISO pertencem ao
+root**, porque o build roda com `sudo -E ./build/build-iso.sh`
+(debootstrap/chroot exigem root). O passo de checksum roda como o
+usuário `runner`, sem sudo, e faz:
+
+```bash
+(cd out && sha256sum *.iso > SHA256SUMS)
+```
+
+O `ls -lh out/` funciona (leitura é permitida), mas o
+redirecionamento `> SHA256SUMS` precisa **criar um arquivo dentro
+de `out/`** — e o diretório é do root. É o `>` que dá
+"Permission denied" na linha 2 do script do passo, não o
+`sha256sum` em si.
+
+Os passos seguintes não teriam o mesmo problema de escrita: o de
+verificar tamanho só **lê** a ISO (Python `os.path.getsize`), o
+upload-artifact só lê `out/`, e a release lê os arquivos — mas
+todos dependem do `SHA256SUMS` existir, e o job já tinha morrido
+antes deles.
+
+### O que foi corrigido (defesa em profundidade, duas camadas)
+
+1. **`build/build-iso.sh` (fim do script)**: se o build rodou com
+   sudo, devolve a propriedade de `out/` a quem chamou
+   (`SUDO_USER`, ex.: `runner` no Actions):
+   `chown -R "$SUDO_USER" "$ROOT/out"`. Isso resolve o problema
+   mesmo que o workflow em `main` ainda seja a versão antiga.
+2. **`.github/workflows/build-iso.yml` (novo passo, logo após o
+   build)**: "Devolver out/ ao usuario runner (permissoes)" —
+   `sudo chown -R "$(id -u):$(id -g)" out/` + `ls -ld out/` para
+   deixar a permissão visível no log. O passo de checksum ganhou um
+   comentário lembrando que `out/` já pertence ao runner.
+3. **Tamanho conferido**: 1.018.789 setores × 2.048 bytes =
+   2.086.479.872 bytes = **1,94 GiB** — **abaixo do limite de 2 GiB**,
+   então nada precisa ser cortado agora. Mas a margem é pequena:
+   só **58 MiB** (2,8%) até o limite de 2.147.483.648 bytes. Qualquer
+   pacote pesado a mais pode estourar — ver "ISO maior que 2 GiB".
+
+### Sobre a ISO 0.0.1b que se perdeu
+
+A ISO gerada nessa run tinha a tag `0.0.1b` (a tag manual que o
+Pedro usou), não `v0.4.1`. Como a release não foi publicada e o
+artefato não foi enviado, **ela não existe mais em lugar nenhum**
+— o runner é descartado ao fim do job. Não há o que baixar dela.
+O caminho é re-disparar o workflow com a correção aplicada, de
+preferência já com a tag alinhada ao `VERSION` (**`v0.4.1`**), que
+gera `foxos-0.4.1-amd64.iso` — a tag `0.0.1b` só faria sentido se
+o Pedro quisesse manter esse número de versão, e aí seria preciso
+alinhar o arquivo `VERSION` também (ver "A versão v0.0.1b" abaixo).
+
 ## A versão `v0.0.1b` do log
 
 O log mostrava `== FoxOS build v0.0.1b ==` com o `VERSION` do repo em
@@ -451,7 +535,7 @@ Checklist do que testar: `docs/TESTING-LOQ.md` e
 | Timeout do job | 6 h (`timeout-minutes: 360`) — folga grande, mas o build não pode travar |
 | Minutos Actions (plano free) | 2.000 min/mês; cada build consome 20–60 min |
 | Disco do runner | ~14 GB livres; o workflow apaga caches de ferramentas antes do build |
-| Tamanho da ISO | precisa ser **< 2 GiB** (limite por arquivo de release do GitHub) |
+| Tamanho da ISO | precisa ser **< 2 GiB** (limite por arquivo de release do GitHub); a primeira ISO gerada (07/12/2026) ficou em **1,94 GiB** — OK, mas com só 58 MiB de margem (ver "Falha 2026-12-07 (5)") |
 
 ## Se o workflow falhar
 
@@ -465,6 +549,7 @@ Abra a execução em **Actions → build-iso** e veja em qual passo parou:
 | `Build da ISO` — `Errors were encountered while processing: nvidia-dkms-580 / nvidia-driver-580 / nvidia-driver-550`, exit 100 | DKMS compilando módulo dentro do chroot (`uname -r` = kernel do host do runner) | Corrigido em 2026-12-06 (ver "Falha 2026-12-06 (2)"): driver NVIDIA agora entra como módulos pré-compilados, sem DKMS. Se voltar, confira se algum pacote voltou a puxar `nvidia-dkms` (`validate-packages.sh` falha nesse caso) |
 | `Build da ISO` — `ERRO: 'hyprland' nao foi instalado no chroot.`, exit 1 | Checagem testava o binário pelo nome do pacote (`command -v hyprland`), mas o binário é `Hyprland` (H maiúsculo) | "Corrigido" em 2026-12-06 (ver "Falha 2026-12-06 (3)") — mas NÃO resolveu: o mecanismo (`chroot ... command -v ...`) continuava quebrado, ver falha (4) abaixo. Atenção: isso só destrava o build — o desktop ainda precisa da migração para `hyprland.lua` (Hyprland 0.57 não lê `.conf`) |
 | `Build da ISO` — `ERRO: binario 'Hyprland' (pacote 'hyprland') nao encontrado no chroot.`, exit 1 | `command` é builtin de shell, não binário: `chroot ... command -v ...` falha sempre com exit 127, para qualquer pacote | Corrigido em 2026-12-06 (ver "Falha 2026-12-06 (4)"): fonte de verdade passou a ser o status do pacote (dpkg-query); o binário é verificado pelo host (`test -x`) e, se faltar, vira só AVISO com `dpkg -L` no log |
+| `Checksum + listar artefatos` — `SHA256SUMS: Permission denied`, exit 1 | O build roda com sudo, então `out/` e a ISO são do root; o passo de checksum (runner) não consegue criar o arquivo `SHA256SUMS` dentro de `out/` | Corrigido em 2026-12-07 (ver "Falha 2026-12-07 (5)"): `build-iso.sh` devolve `out/` ao `SUDO_USER` no fim, e o workflow tem um passo próprio de `chown` logo após o build. A ISO dessa run se perdeu (não foi publicada nem enviada como artefato) — re-dispare o workflow |
 | `Build da ISO` — disco cheio | chroot + squashfs + ISO passam de ~14 GB | Veja "ISO maior que 2 GiB" abaixo; reduza `build/packages.txt` |
 | `Build da ISO` — `grub-mkrescue` | falta pacote grub no runner | O workflow já instala `grub-common grub-pc-bin grub-efi-amd64-bin`; se falhar, abra uma issue com o log |
 | `Verificar tamanho` — ISO > 2 GiB | pacotes demais (NVIDIA + firmware) | Veja abaixo |
