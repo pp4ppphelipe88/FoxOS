@@ -10,7 +10,10 @@ notebook.
 > (run 47820286146, `foxos-0.0.1b-amd64.iso`, 2,0 GB) — mas o passo
 > de checksum quebrou por permissão e a release **não foi publicada**
 > (ver "Falha 2026-12-07 (5)" abaixo). Nenhuma ISO foi baixada ou
-> testada em VM ainda.
+> testada em VM ainda. O primeiro boot real, no LOQ via Ventoy em
+> 07/12/2026, entrou em loop no casper (ver "Falha 2026-12-07 (6)"):
+> o squashfs estava em `/live/` e o casper só procura em `/casper`.
+> A correção já está no `build-iso.sh` — falta regerar a ISO.
 
 ## Falha 2026-12-06: pacotes não encontrados (corrigida)
 
@@ -438,6 +441,91 @@ gera `foxos-0.4.1-amd64.iso` — a tag `0.0.1b` só faria sentido se
 o Pedro quisesse manter esse número de versão, e aí seria preciso
 alinhar o arquivo `VERSION` também (ver "A versão v0.0.1b" abaixo).
 
+## Falha 2026-12-07 (6): boot em loop no LOQ via Ventoy — casper não acha o live filesystem (corrigida)
+
+### O que aconteceu
+
+O Pedro bootou a ISO num LOQ real, via **Ventoy** (pendrive com
+Ventoy, ISO copiada para o pendrive). O kernel subiu, mas a tela
+ficou em loop sem fim, sem chegar ao desktop:
+
+```
+mount: mounting /dev/nvme0n1p3 on /cdrom failed: No such device
+mount: mounting /dev/nvme0n1p4 on /cdrom failed: No such device
+mount: mounting /dev/sda1 on /cdrom failed: No such device
+mount: mounting /dev/sda4 on /cdrom failed: No such device
+mount: mounting /dev/dm-1 on /cdrom failed: No such device
+stdin: Invalid argument
+```
+
+O mesmo bloco se repete em loop — é o casper (initramfs) tentando,
+partição por partição, montar o live filesystem em `/cdrom` e
+falhando em todas.
+
+### Causa raiz (confirmada no código do casper 1.498, noble)
+
+O `build-iso.sh` colocava o squashfs em **`/live/filesystem.squashfs`**
+(kernel/initrd em `/live/`) e o `grub.cfg` passava só
+`boot=casper`, sem `live-media-path`. Mas o casper procura o live
+filesystem **sempre** em `$LIVE_MEDIA_PATH/*.squashfs`, e o default é:
+
+```sh
+# scripts/casper, linha 8 (casper 1.498, noble)
+LIVE_MEDIA_PATH=casper
+```
+
+A função `is_casper_path()` só aceita `$path/casper/*.squashfs`
+(ou `*.ext2`/`*.dir`). A nossa ISO **não tinha diretório `/casper`
+nenhum** — então `is_casper_path()` era falso para TODOS os
+dispositivos, `find_livefs()` nunca retornava e o `mountroot()`
+repetia a varredura 60 vezes (`while [ "$i" -lt 60 ]`, com `sleep 1`
+entre as tentativas) antes de desistir com o panic "Unable to find
+a medium containing a live file system". A tela da foto é essa
+varredura em andamento. Os erros `mount: ... on /cdrom failed: No
+such device` são o `check_dev()` falhando ao montar cada partição
+candidata em `/cdrom` (`mountpoint=/cdrom`, linha 7 do mesmo script)
+— partições Windows/NTFS e LVM do disco interno, cujos drivers não
+estão no initramfs.
+
+O Ventoy agrava de dois jeitos:
+
+1. O Ventoy reconhece ISOs Ubuntu pelo layout `/casper` (kernel em
+   `/casper/vmlinuz`) e injeta o caminho da ISO (`iso-scan/filename`)
+   para elas. Com `/live` ele não reconhece o tipo e cai no boot
+   genérico via `grub.cfg`, sem apontar para a ISO — e o casper, sem
+   esse parâmetro, só procura `/casper` nas partições físicas.
+2. A ISO fica na partição **exFAT** do pendrive Ventoy, e o exFAT
+   **não está** na lista de filesystems que o casper aceita
+   (`is_supported_fs()`: ext2/3/4, xfs, jfs, reiserfs, vfat, ntfs,
+   iso9660, btrfs, udf) — ou seja, mesmo a varredura não enxerga a
+   partição onde a ISO está.
+
+Detalhe: o instalador já estava certo — o Calamares espera
+`/cdrom/casper/filesystem.squashfs`
+(`installer/calamares/modules/unpackfs.conf`). Só o build da ISO
+usava `/live` (convenção do Debian live-boot, que não é o que o
+Ubuntu/casper usa).
+
+### O que foi corrigido (um único mecanismo)
+
+**`build/build-iso.sh`, passo [5/5]**: adotar o layout padrão do
+Ubuntu live — tudo em **`/casper`** (squashfs + vmlinuz + initrd),
+e o `grub.cfg` passa a apontar para `/casper/vmlinuz` e
+`/casper/initrd`. Não é preciso `live-media-path` nem
+`iso-scan/filename`: com `/casper` o Ventoy injeta o caminho da ISO
+sozinho, e num pendrive gravado em DD o casper acha `/casper`
+direto no dispositivo iso9660. Nenhuma mudança no workflow foi
+necessária — ele só roda o `build-iso.sh`.
+
+### O que ainda NÃO foi testado
+
+O boot real no LOQ continua pendente: a correção foi validada só
+por `bash -n` + `make check` e pela leitura do código do casper
+1.498. É preciso regerar a ISO (tag `v0.4.1`) e bootar de novo —
+primeiro no Ventoy (que o Pedro já usa) e, se ainda falhar, num
+pendrive gravado em modo DD (Balena Etcher ou Rufus em modo DD),
+que é o caminho sem o Ventoy no meio.
+
 ## A versão `v0.0.1b` do log
 
 O log mostrava `== FoxOS build v0.0.1b ==` com o `VERSION` do repo em
@@ -550,6 +638,7 @@ Abra a execução em **Actions → build-iso** e veja em qual passo parou:
 | `Build da ISO` — `ERRO: 'hyprland' nao foi instalado no chroot.`, exit 1 | Checagem testava o binário pelo nome do pacote (`command -v hyprland`), mas o binário é `Hyprland` (H maiúsculo) | "Corrigido" em 2026-12-06 (ver "Falha 2026-12-06 (3)") — mas NÃO resolveu: o mecanismo (`chroot ... command -v ...`) continuava quebrado, ver falha (4) abaixo. Atenção: isso só destrava o build — o desktop ainda precisa da migração para `hyprland.lua` (Hyprland 0.57 não lê `.conf`) |
 | `Build da ISO` — `ERRO: binario 'Hyprland' (pacote 'hyprland') nao encontrado no chroot.`, exit 1 | `command` é builtin de shell, não binário: `chroot ... command -v ...` falha sempre com exit 127, para qualquer pacote | Corrigido em 2026-12-06 (ver "Falha 2026-12-06 (4)"): fonte de verdade passou a ser o status do pacote (dpkg-query); o binário é verificado pelo host (`test -x`) e, se faltar, vira só AVISO com `dpkg -L` no log |
 | `Checksum + listar artefatos` — `SHA256SUMS: Permission denied`, exit 1 | O build roda com sudo, então `out/` e a ISO são do root; o passo de checksum (runner) não consegue criar o arquivo `SHA256SUMS` dentro de `out/` | Corrigido em 2026-12-07 (ver "Falha 2026-12-07 (5)"): `build-iso.sh` devolve `out/` ao `SUDO_USER` no fim, e o workflow tem um passo próprio de `chown` logo após o build. A ISO dessa run se perdeu (não foi publicada nem enviada como artefato) — re-dispare o workflow |
+| Boot no hardware real — loop `mount: mounting /dev/... on /cdrom failed: No such device` + `stdin: Invalid argument`, sem chegar ao desktop | O squashfs estava em `/live/`, mas o casper (Ubuntu) só procura o live filesystem em `/casper` (`LIVE_MEDIA_PATH=casper` por padrão); sem `/casper` na ISO, ele varre todos os dispositivos e nunca acha. No Ventoy, piora: o Ventoy só injeta o caminho da ISO para ISOs com layout `/casper`, e a partição exFAT dele nem está na lista de filesystems que o casper aceita | Corrigido em 2026-12-07 (ver "Falha 2026-12-07 (6)"): `build-iso.sh` agora põe squashfs + kernel + initrd em `/casper`. Regenere a ISO com a tag `v0.4.1` e boote de novo — primeiro no Ventoy, e se ainda falhar, num pendrive gravado em modo DD (Balena Etcher / Rufus em modo DD) |
 | `Build da ISO` — disco cheio | chroot + squashfs + ISO passam de ~14 GB | Veja "ISO maior que 2 GiB" abaixo; reduza `build/packages.txt` |
 | `Build da ISO` — `grub-mkrescue` | falta pacote grub no runner | O workflow já instala `grub-common grub-pc-bin grub-efi-amd64-bin`; se falhar, abra uma issue com o log |
 | `Verificar tamanho` — ISO > 2 GiB | pacotes demais (NVIDIA + firmware) | Veja abaixo |
