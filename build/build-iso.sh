@@ -278,3 +278,18 @@ grub-mkrescue -o "$OUT" "$WORK/iso" -- -volid "FoxOS-${VERSION}"
 
 echo "OK: $OUT"
 ls -lh "$OUT"
+
+# FALHA 2026-12-07 (5), run 47820286146: a ISO gerou, mas o passo
+# "Checksum + listar artefatos" do workflow morreu com
+# "SHA256SUMS: Permission denied" (exit 1). Causa: o build roda com
+# sudo, entao out/ e a ISO sao do root; o passo de checksum roda como
+# o usuario runner e o redirecionamento `> SHA256SUMS` nao consegue
+# criar o arquivo dentro de um diretorio do root. Correcao: devolver
+# a propriedade de out/ a quem chamou o sudo (SUDO_USER, ex.: runner
+# no GitHub Actions), para que os passos seguintes (checksum, upload,
+# size check, release) consigam ler e escrever ali. O workflow tambem
+# faz esse chown num passo proprio — defesa em profundidade, caso o
+# script em main esteja desatualizado quando a run disparar.
+if [ -n "${SUDO_USER:-}" ]; then
+  chown -R "$SUDO_USER" "$ROOT/out" || echo "AVISO: nao consegui devolver out/ a $SUDO_USER."
+fi
