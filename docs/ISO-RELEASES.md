@@ -526,6 +526,62 @@ primeiro no Ventoy (que o Pedro já usa) e, se ainda falhar, num
 pendrive gravado em modo DD (Balena Etcher ou Rufus em modo DD),
 que é o caminho sem o Ventoy no meio.
 
+## Falha 2026-12-07 (7): passo [3/5] quebra — `cp: cannot stat '.../desktop/themes/theme-dark.lua'` (corrigida)
+
+### O que aconteceu
+
+Run 47942469148 (job 147059255409), "build ISO + release", falhou em
+6m43s no passo "Build da ISO". O passo [2/5] (pacotes) passou, e o
+[3/5] quebrou logo no início:
+
+```
+5087 INFO: Hyprland 0.57.2-1ppa3 no chroot — config Lua em desktop/hyprland/hyprland.lua.
+5088 [2/5] pacotes OK (Ubuntu + NVIDIA pré-compilada + PPA Hyprland).
+5089 [3/5] FoxOS: desktop + foxctl ...
+5090 cp: cannot stat '/home/runner/work/FoxOS/FoxOS/desktop/themes/theme-dark.lua': No such file or directory
+5091 cp: cannot stat '/home/runner/work/FoxOS/FoxOS/desktop/themes/theme-light.lua': No such file or directory
+5092 Error: Process completed with exit code 1.
+```
+
+### Causa raiz (confirmada no GitHub, não um chute)
+
+O `build-iso.sh` (linhas 225 e 234) copia os temas Lua do Hyprland
+0.57 para o chroot — `desktop/themes/theme-{dark,light}.lua` — e
+também `desktop/hyprland/hyprland.lua`. Mas **esses 3 arquivos não
+existiam no GitHub (main, head `fc0a6621`)**: só as versões `.conf`
+existiam lá. Os arquivos `.lua` existiam apenas no scaffold local
+(criados em 07/12/2026 pela migração para Lua) e nunca tinham sido
+enviados — então o checkout do CI não os tinha e o `cp` falhava. É
+o mesmo padrão das falhas anteriores: o script referencia um arquivo
+que o repo não tem. Verificado por `get_file_contents`: os 3 `.lua`
+retornavam "file does not exist", enquanto `theme-dark.conf`,
+`hyprland.conf` e todos os demais arquivos copiados no passo [3/5]
+existiam. O conteúdo local estava certo e consistente com o
+`hyprland.lua` (que faz `dofile(~/.config/foxos/theme.lua)` no fim,
+e os temas usam `hl.config({...})` com as mesmas cores dos `.conf`).
+
+### O que foi corrigido (um único mecanismo)
+
+Nenhuma mudança no script: os arquivos que faltavam foram enviados
+ao GitHub (branch `main`):
+
+| Arquivo | Commit |
+|---|---|
+| `desktop/themes/theme-dark.lua` | `fb272b7d` |
+| `desktop/themes/theme-light.lua` | `8dfe0151` |
+| `desktop/hyprland/hyprland.lua` | `e05b630b` |
+
+Validação: os 3 arquivos foram lidos de volta do GitHub,
+`bash -n build/build-iso.sh` OK, `make check` passou, e um dry-run
+do passo [3/5] conferiu as 33 fontes de `cp` do passo — nenhuma
+faltando. Nenhuma mudança no workflow foi necessária. A correção da
+falha (6) (layout `/casper`) não foi tocada.
+
+### O que ainda NÃO foi testado
+
+O build completo com os arquivos presentes ainda não rodou: é preciso
+re-disparar o workflow com a tag `v0.4.1`.
+
 ## A versão `v0.0.1b` do log
 
 O log mostrava `== FoxOS build v0.0.1b ==` com o `VERSION` do repo em
@@ -639,6 +695,7 @@ Abra a execução em **Actions → build-iso** e veja em qual passo parou:
 | `Build da ISO` — `ERRO: binario 'Hyprland' (pacote 'hyprland') nao encontrado no chroot.`, exit 1 | `command` é builtin de shell, não binário: `chroot ... command -v ...` falha sempre com exit 127, para qualquer pacote | Corrigido em 2026-12-06 (ver "Falha 2026-12-06 (4)"): fonte de verdade passou a ser o status do pacote (dpkg-query); o binário é verificado pelo host (`test -x`) e, se faltar, vira só AVISO com `dpkg -L` no log |
 | `Checksum + listar artefatos` — `SHA256SUMS: Permission denied`, exit 1 | O build roda com sudo, então `out/` e a ISO são do root; o passo de checksum (runner) não consegue criar o arquivo `SHA256SUMS` dentro de `out/` | Corrigido em 2026-12-07 (ver "Falha 2026-12-07 (5)"): `build-iso.sh` devolve `out/` ao `SUDO_USER` no fim, e o workflow tem um passo próprio de `chown` logo após o build. A ISO dessa run se perdeu (não foi publicada nem enviada como artefato) — re-dispare o workflow |
 | Boot no hardware real — loop `mount: mounting /dev/... on /cdrom failed: No such device` + `stdin: Invalid argument`, sem chegar ao desktop | O squashfs estava em `/live/`, mas o casper (Ubuntu) só procura o live filesystem em `/casper` (`LIVE_MEDIA_PATH=casper` por padrão); sem `/casper` na ISO, ele varre todos os dispositivos e nunca acha. No Ventoy, piora: o Ventoy só injeta o caminho da ISO para ISOs com layout `/casper`, e a partição exFAT dele nem está na lista de filesystems que o casper aceita | Corrigido em 2026-12-07 (ver "Falha 2026-12-07 (6)"): `build-iso.sh` agora põe squashfs + kernel + initrd em `/casper`. Regenere a ISO com a tag `v0.4.1` e boote de novo — primeiro no Ventoy, e se ainda falhar, num pendrive gravado em modo DD (Balena Etcher / Rufus em modo DD) |
+| `Build da ISO` — `[3/5]` quebra com `cp: cannot stat '.../desktop/themes/theme-dark.lua': No such file or directory` (e o mesmo para `theme-light.lua`), exit 1 | Os arquivos Lua do Hyprland 0.57 (`desktop/themes/theme-{dark,light}.lua` e `desktop/hyprland/hyprland.lua`) existiam só no scaffold local e nunca tinham sido enviados ao GitHub; o checkout do CI não os tinha e o `cp` do script falhava | Corrigido em 2026-12-07 (ver "Falha 2026-12-07 (7)"): os 3 arquivos `.lua` foram enviados ao GitHub (`fb272b7d`, `8dfe0151`, `e05b630b`). Nenhuma mudança no script nem no workflow — re-dispare o workflow com a tag `v0.4.1` |
 | `Build da ISO` — disco cheio | chroot + squashfs + ISO passam de ~14 GB | Veja "ISO maior que 2 GiB" abaixo; reduza `build/packages.txt` |
 | `Build da ISO` — `grub-mkrescue` | falta pacote grub no runner | O workflow já instala `grub-common grub-pc-bin grub-efi-amd64-bin`; se falhar, abra uma issue com o log |
 | `Verificar tamanho` — ISO > 2 GiB | pacotes demais (NVIDIA + firmware) | Veja abaixo |
