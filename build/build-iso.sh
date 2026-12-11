@@ -284,9 +284,11 @@ ExecStart=-/sbin/agetty --autologin ubuntu --noclear %I $TERM
 AUTOLOGIN
 cat > "$CHROOT/home/ubuntu/.bash_profile" <<'PROFILE'
 # FoxOS live: sobe o Hyprland ao logar no tty1.
+# start-hyprland e o launcher oficial (evita o aviso "started
+# without start-hyprland").
 export WLR_RENDERER_ALLOW_SOFTWARE=1
 if [ -z "$WAYLAND_DISPLAY" ] && [ "${XDG_VTNR:-0}" = 1 ]; then
-  Hyprland
+  start-hyprland
 fi
 PROFILE
 chown -R ubuntu:ubuntu "$CHROOT/home/ubuntu"
