@@ -24,3 +24,8 @@ hyprlock hypridle
 hyprpaper
 hyprpolkitagent
 xdg-desktop-portal-hyprland
+# hyprland-guiutils (dialogos/helpers do Hyprland): o Hyprland 0.57
+# avisa no boot quando falta ("does not have hyprland-guiutils
+# installed"). No PPA como hyprland-guiutils 0.2.1-1ppa3 (verificado
+# na lista do Launchpad em 2026-12-11).
+hyprland-guiutils
