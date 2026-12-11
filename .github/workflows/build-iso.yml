@@ -37,6 +37,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-iso-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     name: build ISO + release
@@ -47,7 +51,7 @@ jobs:
     steps:
       - name: Validar formato da tag
         run: |
-          if ! git check-ref-format "refs/tags/$FOXOS_VERSION"; then
+          if [ -z "$FOXOS_VERSION" ] || ! git check-ref-format "refs/tags/$FOXOS_VERSION"; then
             echo "ERRO: Tag '$FOXOS_VERSION' invalida para o Git (evite espacos ou caracteres especiais)."
             exit 1
           fi
@@ -59,16 +63,19 @@ jobs:
         run: |
           df -h
           sudo rm -rf /usr/share/dotnet /opt/hostedtoolcache \
-            /usr/local/lib/android /opt/az 2>/dev/null || true
+            /usr/local/lib/android /opt/az /usr/local/share/boost \
+            /usr/local/ghcup 2>/dev/null || true
           sudo apt-get clean
           df -h
 
       - name: Instalar dependencias do build
         run: |
-          sudo apt-get update
-          sudo apt-get install -y debootstrap squashfs-tools xorriso \
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+            debootstrap squashfs-tools xorriso \
             grub-common grub-pc-bin grub-efi-amd64-bin mtools dosfstools \
-            python3-yaml
+            golang-go libgtk-3-dev libgtk-layer-shell-dev pkg-config \
+            python3-yaml shellcheck lua5.4 desktop-file-utils
 
       - name: Validar o projeto (make check)
         run: make check
@@ -78,9 +85,17 @@ jobs:
         # FOXOS_VERSION (tag v* sem o "v") para nomear a ISO.
         run: sudo -E bash ./build/build-iso.sh
 
+      - name: Limpar work/chroot e devolver out/ ao runner
+        run: |
+          sudo rm -rf build/chroot build/work
+          sudo chown -R "$(id -u):$(id -g)" out/
+          ls -ld out/
+          df -h
+
       - name: Checksum + listar artefatos
         run: |
           ls -lh out/
+          ls out/*.iso >/dev/null
           (cd out && sha256sum *.iso > SHA256SUMS)
           cat out/SHA256SUMS
 

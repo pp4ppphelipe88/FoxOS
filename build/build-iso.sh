@@ -254,14 +254,19 @@ cp "$ROOT/hardware/lenovo-loq/ryzen.md" "$CHROOT/usr/share/foxos/ryzen.md" 2>/de
 # exec-once do dock no hyprland.conf apenas nao encontra o binario.
 # No GitHub Actions o workflow instala golang-go no runner antes.
 if command -v go >/dev/null 2>&1; then
-  if [ ! -x "$WORK/nwg-dock-hyprland/nwg-dock-hyprland" ]; then
+  if [ ! -x "$WORK/nwg-dock-hyprland/bin/nwg-dock-hyprland" ]; then
     echo "[3/5] dock: compilando nwg-dock-hyprland do fonte ..."
     rm -rf "$WORK/nwg-dock-hyprland"
-    git clone --depth 1 https://github.com/nwg-piotr/nwg-dock-hyprland.git "$WORK/nwg-dock-hyprland" 2>/dev/null || true
-    (cd "$WORK/nwg-dock-hyprland" && make get >/dev/null 2>&1; make build) 2>/dev/null || echo "AVISO: build do nwg-dock-hyprland falhou — ISO sem dock."
+    git clone --depth 1 https://github.com/nwg-piotr/nwg-dock-hyprland.git "$WORK/nwg-dock-hyprland" \
+      && (cd "$WORK/nwg-dock-hyprland" && GOTOOLCHAIN=auto make get && GOTOOLCHAIN=auto make build) \
+      || echo "AVISO: build do nwg-dock-hyprland falhou — ISO sem dock."
   fi
-  if [ -x "$WORK/nwg-dock-hyprland/nwg-dock-hyprland" ]; then
-    cp "$WORK/nwg-dock-hyprland/nwg-dock-hyprland" "$CHROOT/usr/local/bin/nwg-dock-hyprland"
+  if [ -x "$WORK/nwg-dock-hyprland/bin/nwg-dock-hyprland" ]; then
+    cp "$WORK/nwg-dock-hyprland/bin/nwg-dock-hyprland" "$CHROOT/usr/local/bin/nwg-dock-hyprland"
+    chmod +x "$CHROOT/usr/local/bin/nwg-dock-hyprland"
+    mkdir -p "$CHROOT/usr/share/nwg-dock-hyprland"
+    cp -r "$WORK/nwg-dock-hyprland/images" "$CHROOT/usr/share/nwg-dock-hyprland/" 2>/dev/null || true
+    cp "$WORK/nwg-dock-hyprland/config/"* "$CHROOT/usr/share/nwg-dock-hyprland/" 2>/dev/null || true
     echo "[3/5] dock: nwg-dock-hyprland instalado no chroot."
   fi
 else

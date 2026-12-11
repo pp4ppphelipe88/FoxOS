@@ -41,15 +41,30 @@ check:
 	@python3 -c "import json; c=json.load(open('store/catalog.json')); print(f\"OK catalogo: {len(c['apps'])} apps\")"
 	@echo "== dock config JSON =="
 	@python3 -c "import json; d=json.load(open('desktop/dock/dock.json')); print(f\"OK dock: {len(d['pinned'])} pinned\")"
-	@echo "== calamares YAML =="
-	@python3 -c "import yaml,glob,sys; [yaml.safe_load(open(f)) for f in sorted(glob.glob('installer/calamares/**/*.conf',recursive=True)+glob.glob('installer/calamares/**/*.desc',recursive=True))]; print('OK calamares YAML')" \
-		|| echo "(pyyaml ausente — validacao YAML pulada)" 
-	@echo "== workflows YAML (.github/workflows) =="
-	@python3 -c "import yaml,glob; [yaml.safe_load(open(f)) for f in sorted(glob.glob('.github/workflows/*.yml'))]; print('OK workflows YAML')" \
-		|| echo "(pyyaml ausente — validacao YAML pulada)"
+	@echo "== calamares & workflows YAML =="
+	@if python3 -c "import yaml" 2>/dev/null; then \
+		python3 -c "import yaml,glob; [yaml.safe_load(open(f,encoding='utf-8')) for f in sorted(glob.glob('installer/calamares/**/*.conf',recursive=True)+glob.glob('installer/calamares/**/*.desc',recursive=True)+glob.glob('.github/workflows/*.yml'))]; print('OK YAML (calamares + workflows)')"; \
+	else \
+		echo "(pyyaml ausente — validacao YAML pulada)"; \
+	fi
 	@echo "== waybar config JSON =="
 	@python3 -c "import re,json; s=open('desktop/waybar/config.json').read(); json.loads(re.sub(r'//.*','',s)); print('OK waybar config')"
-	@command -v shellcheck >/dev/null && shellcheck build/build-iso.sh foxctl/foxctl || echo "(shellcheck nao instalado — pulado)"
+	@echo "== listas de pacotes =="
+	@python3 -c "import pathlib; pkgs=[]; [pkgs.extend(l.split('#')[0].split()) for f in ('build/packages.txt','build/packages-nvidia.txt','build/packages-ppa.txt') for l in pathlib.Path(f).read_text(encoding='utf-8').splitlines()]; bad=[p for p in pkgs if 'nvidia-dkms' in p or p=='tlp']; dups=sorted({p for p in pkgs if pkgs.count(p)>1}); assert not bad, f'pacotes proibidos: {bad}'; assert not dups, f'pacotes duplicados: {dups}'; print(f'OK {len(pkgs)} pacotes (sem conflitos/duplicados)')"
+	@if command -v luac5.4 >/dev/null 2>&1; then \
+		echo "== Lua syntax (Hyprland) =="; \
+		for f in desktop/hyprland/hyprland.lua desktop/themes/*.lua; do luac5.4 -p "$$f" && echo "OK $$f"; done; \
+	fi
+	@if command -v desktop-file-validate >/dev/null 2>&1; then \
+		echo "== .desktop files =="; \
+		for f in store/fox-store.desktop control-center/fox-control-center.desktop installer/foxos-installer.desktop; do desktop-file-validate "$$f" && echo "OK $$f"; done; \
+	fi
+	@if command -v shellcheck >/dev/null 2>&1; then \
+		echo "== shellcheck (erros) =="; \
+		shellcheck -S error build/build-iso.sh build/validate-packages.sh foxctl/foxctl desktop/scripts/*.sh desktop/launchpad/*.sh desktop/hyprland/hyprglass/*.sh hardware/lenovo-loq/*.sh installer/*.sh ota/fox-ota benchmarks/fox-bench && echo "OK shellcheck"; \
+	else \
+		echo "(shellcheck nao instalado — pulado)"; \
+	fi
 
 clean:
 	rm -rf out build/chroot build/work

@@ -19,10 +19,17 @@ if command -v go >/dev/null 2>&1; then
   if ! command -v nwg-dock-hyprland >/dev/null 2>&1; then
     echo "Dock: compilando nwg-dock-hyprland do fonte ..."
     rm -rf /tmp/nwg-dock-hyprland
-    git clone --depth 1 https://github.com/nwg-piotr/nwg-dock-hyprland.git /tmp/nwg-dock-hyprland 2>/dev/null || true
-    (cd /tmp/nwg-dock-hyprland && make get >/dev/null 2>&1; make build) 2>/dev/null && \
-      sudo install -m 0755 /tmp/nwg-dock-hyprland/nwg-dock-hyprland /usr/local/bin/nwg-dock-hyprland && \
-      echo "Dock instalado." || echo "AVISO: build do dock falhou — desktop sem dock (Waybar continua funcionando)."
+    if git clone --depth 1 https://github.com/nwg-piotr/nwg-dock-hyprland.git /tmp/nwg-dock-hyprland \
+      && (cd /tmp/nwg-dock-hyprland && GOTOOLCHAIN=auto make get && GOTOOLCHAIN=auto make build) \
+      && [ -x /tmp/nwg-dock-hyprland/bin/nwg-dock-hyprland ]; then
+      sudo install -m 0755 /tmp/nwg-dock-hyprland/bin/nwg-dock-hyprland /usr/local/bin/nwg-dock-hyprland
+      sudo mkdir -p /usr/share/nwg-dock-hyprland
+      sudo cp -r /tmp/nwg-dock-hyprland/images /usr/share/nwg-dock-hyprland/ 2>/dev/null || true
+      sudo cp /tmp/nwg-dock-hyprland/config/* /usr/share/nwg-dock-hyprland/ 2>/dev/null || true
+      echo "Dock instalado."
+    else
+      echo "AVISO: build do dock falhou — desktop sem dock (Waybar continua funcionando)."
+    fi
   fi
 else
   echo "AVISO: 'go' nao encontrado — desktop sem o dock nwg-dock-hyprland."

@@ -49,6 +49,7 @@ firmware-sof-signed
 software-properties-common gnupg
 # Wayland / desktop (universe)
 waybar
+libgtk-layer-shell0
 wofi
 sway-notification-center
 kitty
