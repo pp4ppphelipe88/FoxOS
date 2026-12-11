@@ -12,11 +12,32 @@ hl.monitor({
     scale = "auto",
 })
 
+-- UI ativa: `foxctl ui macos|end4-pc|sekaipop|archeclipse` escreve ~/.config/foxos/ui (padrao: macos)
+local foxos_ui = "macos"
+local ui_path = (os.getenv("HOME") or "") .. "/.config/foxos/ui"
+local ui_file = io.open(ui_path, "r")
+if ui_file then
+    local val = ui_file:read("*l")
+    ui_file:close()
+    if val and val:match("%S+") then
+        foxos_ui = val:match("%S+")
+    end
+end
+
 -- Autostart (antigos exec-once)
 hl.on("hyprland.start", function()
-    hl.exec_cmd("waybar")
-    hl.exec_cmd("nwg-dock-hyprland -d -i 48 -x")
-    hl.exec_cmd("swaync")
+    if foxos_ui == "end4-pc" then
+        hl.exec_cmd("qs -c end4-pC")
+    elseif foxos_ui == "sekaipop" then
+        hl.exec_cmd("qs -c sekaipop")
+    elseif foxos_ui == "archeclipse" then
+        hl.exec_cmd("qs -c archeclipse")
+    else
+        hl.exec_cmd("waybar")
+        hl.exec_cmd("hyprpaper")
+        hl.exec_cmd("nwg-dock-hyprland -d -i 48 -x")
+        hl.exec_cmd("swaync")
+    end
     hl.exec_cmd("/usr/lib/policykit-1-gnome/polkit-gnome-authentication-agent-1")
 end)
 
@@ -116,6 +137,29 @@ for i = 1, 4 do
 end
 hl.bind(mainMod .. " + UP", hl.dsp.workspace.toggle_special("magic"))
 hl.bind(mainMod .. " + SHIFT + Q", hl.dsp.exit())
+if foxos_ui == "end4-pc" then
+    hl.bind(mainMod .. " + escape", hl.dsp.exec_cmd("hyprctl dispatch global quickshell:settingsToggle"))
+elseif foxos_ui == "sekaipop" then
+    hl.bind(mainMod .. " + A", hl.dsp.exec_cmd("qs -c sekaipop ipc call launcherphone toggle"))
+    hl.bind(mainMod .. " + N", hl.dsp.exec_cmd("qs -c sekaipop ipc call quickpanel toggle"))
+    hl.bind(mainMod .. " + I", hl.dsp.exec_cmd("qs -c sekaipop ipc call settings toggle"))
+    hl.bind(mainMod .. " + slash", hl.dsp.exec_cmd("qs -c sekaipop ipc call cheatsheet toggle"))
+    hl.bind(mainMod .. " + SHIFT + E", hl.dsp.exec_cmd("qs -c sekaipop ipc call desktopedit toggle"))
+    hl.bind(mainMod .. " + escape", hl.dsp.exec_cmd("qs -c sekaipop ipc call phone go power"))
+elseif foxos_ui == "archeclipse" then
+    local function ae_bar(call)
+        return hl.dsp.exec_cmd(
+            "sh -c 'm=$(hyprctl monitors -j 2>/dev/null | python3 -c \"import json,sys; ms=json.load(sys.stdin); print(next((x[\\\"name\\\"] for x in ms if x.get(\\\"focused\\\")), ms[0][\\\"name\\\"] if ms else \\\"\\\"))\" 2>/dev/null); exec qs -c archeclipse ipc call bar "
+            .. call .. " \"$m\"'"
+        )
+    end
+    hl.bind(mainMod .. " + A", ae_bar("apps"))
+    hl.bind(mainMod .. " + W", ae_bar("togglePanel wallpaper-switcher"))
+    hl.bind(mainMod .. " + R", ae_bar("toggleRightPanel"))
+    hl.bind(mainMod .. " + SHIFT + L", ae_bar("toggleLeftPanel"))
+    hl.bind(mainMod .. " + F1", hl.dsp.exec_cmd("qs -c archeclipse ipc call welcome toggle"))
+    hl.bind(mainMod .. " + ALT + BACKSPACE", ae_bar("toggleBar"))
+end
 
 -- Teclas de mídia/brilho (locked+repeating, como no .conf antigo com bind=)
 hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd("brightnessctl set +5%"), { locked = true, repeating = true })

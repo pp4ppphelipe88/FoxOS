@@ -39,12 +39,12 @@ Versão atual: **v0.4 — LOQ Ryzen, benchmarks, temas claro/escuro, genie com d
 FoxOS/
 ├── build/                 # build da ISO (build-iso.sh, packages.txt, Makefile)
 ├── installer/             # Calamares: settings, branding, módulos, install-calamares.sh
-├── desktop/               # Hyprland + Waybar + dock + Launchpad + animações
-│   ├── hyprland/          # hyprland.conf (animações, blur, workspaces, genie-like)
+├── desktop/               # Hyprland + Waybar + dock + Launchpad + animações + troca de UI
+│   ├── hyprland/          # hyprland.lua (Hyprland 0.57+) e hyprland.conf legado
 │   ├── waybar/            # barra superior estilo macOS
 │   ├── dock/              # dock estilo macOS (nwg-dock-hyprland)
 │   ├── launchpad/         # grade de apps estilo Launchpad
-│   └── scripts/           # minimize.sh (genie-like), install-desktop.sh
+│   └── scripts/           # minimize.sh, install-desktop.sh, install-{end4-pc,sekaipop,archeclipse}.sh
 ├── foxctl/                # CLI de gerenciamento do sistema/LOQ
 ├── store/                 # Fox Store: catalog.json, foxstore (CLI), fox-store.py (GTK)
 ├── control-center/        # Centro de Controle gráfico (GTK/libadwaita)
@@ -91,7 +91,20 @@ página de **Releases** — não precisa compilar no seu notebook:
 Passo a passo, limites (tempo, disco, ISO < 2 GiB) e o que fazer se o
 workflow falhar: ver [`docs/ISO-RELEASES.md`](docs/ISO-RELEASES.md).
 
-## O que o v0.2 já tem (funcional vs. esqueleto)
+## Interfaces / Shells do Desktop (`foxctl ui`)
+
+A ISO traz a interface **macOS-like** por padrão (para manter a imagem leve e abaixo de 2 GiB), e permite instalar e alternar sob demanda para shells baseados em **Quickshell**:
+
+| UI | Origem | Instalação | Ativação | Observação |
+|---|---|---|---|---|
+| **macOS-like** (`macos`) | Padrão FoxOS (Waybar + `nwg-dock-hyprland` + `swaync` + `hyprpaper`) | Já incluída na ISO | `foxctl ui macos` | Padrão no boot |
+| **end4-pC** (`end4-pc`) | [`pctrade/end4-pC`](https://github.com/pctrade/end4-pC) | `foxctl ui install-end4` | `foxctl ui end4-pc` | Material 3 via Quickshell (`ppa:avengemedia/danklinux`) |
+| **SekaiPop** (`sekaipop`) | [`Blapples/SekaiPop`](https://github.com/Blapples/SekaiPop) | `foxctl ui install-sekaipop` | `foxctl ui sekaipop` | **Experimental** no Ubuntu 24.04 (upstream mira Arch + Qt 6.7+) |
+| **ArchEclipse** (`archeclipse`) | [`AymanLyesri/ArchEclipse`](https://github.com/AymanLyesri/ArchEclipse) | `foxctl ui install-archeclipse` | `foxctl ui archeclipse` | **Experimental** no Ubuntu 24.04 (upstream mira Arch) |
+
+Também dá para instalar e trocar entre elas pelo **Centro de Controle → Aparência** ou consultar com `foxctl ui status`. A escolha fica salva em `~/.config/foxos/ui` e é carregada automaticamente no login pelo [`hyprland.lua`](desktop/hyprland/hyprland.lua).
+
+## O que o projeto já tem (funcional vs. esqueleto)
 
 | Área | Estado |
 |---|---|
@@ -99,13 +112,14 @@ workflow falhar: ver [`docs/ISO-RELEASES.md`](docs/ISO-RELEASES.md).
 | Instalador Calamares | Config real incluída na ISO; **instalação completa ainda não testada** — ver `installer/README.md` |
 | Desktop Hyprland + Waybar + dock | Configs reais, prontas para instalar |
 | Animações (abrir/fechar, minimizar genie-like, workspaces, blur) | Configuradas no Hyprland — ver `docs/ANIMATIONS.md` |
-| `foxctl` (GPU, ventoinha, energia, brilho, bateria, drivers, update, run) | `status`/`battery`/`drivers` leem o hardware real; `fan status`/`probe` leem RPM/temperaturas reais via hwmon quando houver driver; `run --gpu` faz PRIME offload por app; perfis de ventoinha são indiretos (power-profiles-daemon) — ver `docs/FAN.md` |
+| `foxctl` (GPU, ventoinha, energia, brilho, bateria, drivers, update, theme, ui, run) | `status`/`battery`/`drivers` leem o hardware real; `fan status`/`probe` leem RPM/temperaturas reais via hwmon quando houver driver; `run --gpu` faz PRIME offload por app; perfis de ventoinha são indiretos (power-profiles-daemon) — ver `docs/FAN.md` |
 | Detecção e udev do LOQ | Scripts e rules reais; testar no hardware |
 | Testes em hardware LOQ real | Checklist documentado em `docs/TESTING-LOQ.md` — **nenhum teste executado ainda** |
-| Fox Store (17 apps, apt/Flathub/web apps) | Funcional (CLI + GUI); **instalação real de apps ainda não testada** — ver `docs/STORE.md` |
-| Centro de Controle gráfico | Páginas Wi-Fi/Bluetooth/Tela/Som/Energia/GPU/Ventoinha/Atualizações; **GUI ainda não testada** — ver `docs/CONTROL-CENTER.md` |
+| Fox Store (17 apps, apt/Flathub/web apps) | Funcional (CLI + GUI com atualização assíncrona); **instalação real de apps ainda não testada** — ver `docs/STORE.md` |
+| Centro de Controle gráfico | Páginas Aparência/Wi-Fi/Bluetooth/Tela/Som/Energia/GPU/Ventoinha/Atualizações (ações assíncronas + `pkexec`); **GUI ainda não testada** — ver `docs/CONTROL-CENTER.md` |
 | OTA + snapshots | `fox-ota check/update/snapshot/list/rollback` funcionais em dry-run; **rollback nunca testado** — ver `docs/OTA.md` |
-| Temas claro/escuro | `foxctl theme light\|dark` (Hyprland + Waybar + papel de parede + GTK); **não testado no desktop real** — ver `docs/THEMES.md` |
+| Temas claro/escuro | `foxctl theme light\|dark` (Hyprland Lua + `.conf`, Waybar, papel de parede e GTK); **não testado no desktop real** — ver `docs/THEMES.md` |
+| Troca de UI (macOS-like / end4-pC / SekaiPop / ArchEclipse) | `foxctl ui` + instaladores sob demanda + Centro de Controle; **não testado no desktop Ubuntu real** |
 | LOQ Ryzen (15AHP9) | Detecção e notas (`hardware/lenovo-loq/ryzen.md`); **nenhum LOQ Ryzen testado** |
 | Benchmarks | `fox-bench boot\|battery\|fps\|compare`; **nenhum resultado medido** — ver `docs/BENCHMARKS.md` |
 | Genie com deformação | Caminho real via fork hyprglass (experimental, Hyprland 0.56); **não testado** — ver `docs/ANIMATIONS.md` |

@@ -8,8 +8,8 @@ welcomeStyleCalamares: true
 
 strings:
     productName: FoxOS
-    version: "0.2"
-    shortVersion: "0.2"
+    version: "0.4"
+    shortVersion: "0.4"
     shortProductName: FoxOS
     bootloaderEntryName: FoxOS
     productUrl: "https://github.com/pp4ppphelipe88/FoxOS"

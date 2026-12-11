@@ -9,15 +9,17 @@ Requer: python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1 (pacotes na ISO).
 Sem esses pacotes, o script avisa e sai — use `foxstore` no terminal.
 """
 import json
+import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 try:
     import gi
     gi.require_version("Gtk", "4.0")
     gi.require_version("Adw", "1")
-    from gi.repository import Adw, Gio, Gtk
+    from gi.repository import Adw, GLib, Gtk
 except Exception as exc:  # noqa: BLE001 - ambiente sem GTK
     print("Fox Store precisa de GTK4/libadwaita:")
     print("  sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1")
@@ -26,8 +28,13 @@ except Exception as exc:  # noqa: BLE001 - ambiente sem GTK
     sys.exit(1)
 
 ROOT = Path(__file__).resolve().parent
-CATALOG = ROOT / "catalog.json"
-FOXSTORE = ROOT / "foxstore"
+_INSTALLED_DIR = Path("/usr/share/foxos/store")
+CATALOG = ROOT / "catalog.json" if (ROOT / "catalog.json").exists() else _INSTALLED_DIR / "catalog.json"
+FOXSTORE = (
+    ROOT / "foxstore"
+    if (ROOT / "foxstore").exists()
+    else Path(shutil.which("foxstore") or "/usr/local/bin/foxstore")
+)
 
 
 def load_catalog():
@@ -51,6 +58,8 @@ class FoxStoreApp(Adw.Application):
     def __init__(self):
         super().__init__(application_id="org.foxos.Store")
         self.apps = load_catalog()
+        self.installed_map = {}
+        self.busy_ids = set()
         self.query = ""
         self.category = "Todas"
 
@@ -76,18 +85,25 @@ class FoxStoreApp(Adw.Application):
         self.list.add_css_class("boxed-list")
         scroll = Gtk.ScrolledWindow(child=self.list, vexpand=True)
         box.append(scroll)
-        self.status_label = Gtk.Label(label="", xalign=0)
+        self.status_label = Gtk.Label(label="", xalign=0, margin_start=12, margin_end=12, margin_top=6, margin_bottom=6)
         box.append(self.status_label)
+        self.reload_installed()
         self.refresh()
         win.present()
 
+    def reload_installed(self):
+        rc, out = foxstore("list", "--json")
+        if rc == 0 and out:
+            try:
+                rows = json.loads(out)
+                self.installed_map = {r["id"]: ", ".join(r.get("installed", [])) for r in rows}
+                return
+            except json.JSONDecodeError:
+                pass
+        self.installed_map = {}
+
     def installed_via(self, app):
-        _rc, out = foxstore("info", app["id"])
-        for line in out.splitlines():
-            if line.startswith("  instalado via:"):
-                txt = line.split(":", 1)[1].strip()
-                return txt if txt != "nao instalado" else ""
-        return ""
+        return self.installed_map.get(app["id"], "")
 
     def on_filter(self, *_args):
         self.query = self.search.get_text().lower()
@@ -115,9 +131,15 @@ class FoxStoreApp(Adw.Application):
     def app_row(self, app):
         row = Adw.ActionRow(title=app["name"], subtitle=app["description"])
         installed = self.installed_via(app)
+        busy = app["id"] in self.busy_ids
+        if busy:
+            label = "Removendo..." if installed else "Instalando..."
+        else:
+            label = "Remover" if installed else "Instalar"
         btn = Gtk.Button(
-            label="Remover" if installed else "Instalar",
+            label=label,
             css_classes=["suggested-action"] if not installed else ["destructive-action"],
+            sensitive=not busy,
         )
         btn.connect("clicked", self.on_toggle, app, btn)
         row.add_suffix(btn)
@@ -126,17 +148,29 @@ class FoxStoreApp(Adw.Application):
         return row
 
     def on_toggle(self, _btn, app, btn):
-        installed = self.installed_via(app)
-        if installed:
-            rc, out = foxstore("remove", app["id"])
-        else:
-            rc, out = foxstore("install", app["id"])
-        self.status_label.set_text(
-            ("OK: " if rc == 0 else "Falhou: ") + (out.splitlines()[-1] if out else "")
-        )
-        if rc == 0:
-            btn.set_label("Remover" if not installed else "Instalar")
+        app_id = app["id"]
+        if app_id in self.busy_ids:
+            return
+        installed = bool(self.installed_via(app))
+        action = "remove" if installed else "install"
+        self.busy_ids.add(app_id)
+        btn.set_sensitive(False)
+        btn.set_label("Removendo..." if installed else "Instalando...")
+        self.status_label.set_text(f"{'Removendo' if installed else 'Instalando'} {app['name']}...")
+
+        def worker():
+            rc, out = foxstore(action, app_id)
+            GLib.idle_add(self._on_toggle_done, app, rc, out)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_toggle_done(self, app, rc, out):
+        self.busy_ids.discard(app["id"])
+        self.reload_installed()
         self.refresh()
+        last = out.splitlines()[-1] if out else ""
+        self.status_label.set_text(("OK: " if rc == 0 else "Falhou: ") + last)
+        return False
 
 
 def main():

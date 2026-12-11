@@ -14,6 +14,7 @@ a cara gráfica do `foxctl`, não um segundo backend.
 
 | Página | O que faz | Backend |
 |---|---|---|
+| Aparência | Tema claro/escuro + troca de UI (`macOS-like`, `end4-pC`, `SekaiPop`, `ArchEclipse`) | `foxctl theme`, `foxctl ui` |
 | Wi-Fi | Liga/desliga, mostra rede ativa, conecta redes salvas | `nmcli` |
 | Bluetooth | Liga/desliga, lista pareados | `bluetoothctl` |
 | Tela | Brilho (25/50/75/100%) | `foxctl brightness` / `brightnessctl` |
@@ -40,7 +41,5 @@ Requer `python3-gi gir1.2-gtk-4.0 gir1.2-adw-1` (já em
 - **Brilho:** botões fixos, sem slider contínuo.
 - **Som:** só mudo; sem seletor de saída nem volume por app.
 - **Luz noturna:** não implementada — o Hyprland não tem filtro nativo.
-- **Atualizar:** usa `pkexec fox-ota update` (pede senha); sem pkexec,
-  rode `sudo fox-ota update` no terminal.
-- Chamadas são síncronas com timeout de 20 s; não há fila nem workers
-  assíncronos ainda — uma ação lenta trava a janela até terminar.
+- **GPU e Atualizar:** usam `pkexec` (`foxctl gpu` e `fox-ota update`) para pedir senha quando executado sem root.
+- **Execução assíncrona:** ações rodam em thread separada com feedback em `Adw.Toast` e atualização automática dos subtítulos da página.

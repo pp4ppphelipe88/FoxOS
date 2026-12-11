@@ -194,9 +194,9 @@ umount_chroot
 echo "[2/5] pacotes OK (Ubuntu + NVIDIA pre-compilada + PPA Hyprland)."
 
 echo "[3/5] FoxOS: desktop + foxctl ..."
-mkdir -p "$CHROOT/etc/skel/.config" "$CHROOT/usr/local/bin"
-cp -r "$ROOT/desktop/hyprland" "$CHROOT/etc/skel/.config/hypr"
-cp -r "$ROOT/desktop/waybar"  "$CHROOT/etc/skel/.config/waybar"
+mkdir -p "$CHROOT/etc/skel/.config/hypr" "$CHROOT/etc/skel/.config/waybar" "$CHROOT/usr/local/bin"
+cp -r "$ROOT/desktop/hyprland/." "$CHROOT/etc/skel/.config/hypr/"
+cp -r "$ROOT/desktop/waybar/." "$CHROOT/etc/skel/.config/waybar/"
 cp "$ROOT/foxctl/foxctl" "$CHROOT/usr/local/bin/foxctl"
 chmod +x "$CHROOT/usr/local/bin/foxctl"
 cp -r "$ROOT/hardware/lenovo-loq/udev/"*.rules "$CHROOT/etc/udev/rules.d/" 2>/dev/null || true
@@ -218,20 +218,32 @@ cp "$ROOT/installer/calamares/branding.desc" "$CHROOT/etc/calamares/branding/fox
 cp "$ROOT/installer/calamares/modules/"*.conf "$CHROOT/etc/calamares/modules/"
 cp "$ROOT/installer/foxos-installer.desktop" "$CHROOT/usr/share/applications/foxos-installer.desktop"
 cp "$ROOT/installer/foxos-installer.desktop" "$CHROOT/etc/skel/Desktop/" 2>/dev/null || true
+cp "$ROOT/desktop/launchpad/launchpad.sh" "$CHROOT/etc/skel/.config/foxos/launchpad.sh"
 cp "$ROOT/desktop/scripts/minimize.sh" "$CHROOT/etc/skel/.config/foxos/minimize.sh"
-chmod +x "$CHROOT/etc/skel/.config/foxos/minimize.sh"
+chmod +x "$CHROOT/etc/skel/.config/foxos/launchpad.sh" "$CHROOT/etc/skel/.config/foxos/minimize.sh"
 # Temas + benchmarks + hyprglass (v0.4)
-mkdir -p "$CHROOT/usr/share/foxos/desktop/themes" "$CHROOT/usr/share/foxos/wallpapers" "$CHROOT/usr/share/foxos/desktop/hyprglass"
+mkdir -p "$CHROOT/usr/share/foxos/desktop/themes" "$CHROOT/usr/share/foxos/desktop/waybar" "$CHROOT/usr/share/foxos/desktop/scripts" "$CHROOT/usr/share/foxos/wallpapers" "$CHROOT/usr/share/foxos/desktop/hyprglass"
 cp "$ROOT/desktop/themes/theme-dark.conf" "$ROOT/desktop/themes/theme-light.conf" "$ROOT/desktop/themes/theme-dark.lua" "$ROOT/desktop/themes/theme-light.lua" "$CHROOT/usr/share/foxos/desktop/themes/"
+cp "$ROOT/desktop/waybar/style.css" "$ROOT/desktop/waybar/style-light.css" "$CHROOT/usr/share/foxos/desktop/waybar/"
+cp "$ROOT/desktop/scripts/install-end4-pc.sh" "$CHROOT/usr/share/foxos/desktop/scripts/install-end4-pc.sh"
+cp "$ROOT/desktop/scripts/install-sekaipop.sh" "$CHROOT/usr/share/foxos/desktop/scripts/install-sekaipop.sh"
+cp "$ROOT/desktop/scripts/install-archeclipse.sh" "$CHROOT/usr/share/foxos/desktop/scripts/install-archeclipse.sh"
 cp "$ROOT/desktop/waybar/style-light.css" "$CHROOT/etc/skel/.config/foxos/style-light.css"
 cp "$ROOT/desktop/wallpapers/fox-dark.svg" "$ROOT/desktop/wallpapers/fox-light.svg" "$CHROOT/usr/share/foxos/wallpapers/"
 cp "$ROOT/desktop/hyprland/hyprglass/install-hyprglass.sh" "$ROOT/desktop/hyprland/hyprglass/README.md" "$CHROOT/usr/share/foxos/desktop/hyprglass/"
 cp "$ROOT/benchmarks/fox-bench" "$CHROOT/usr/local/bin/fox-bench"
-chmod +x "$CHROOT/usr/local/bin/fox-bench" "$CHROOT/usr/share/foxos/desktop/hyprglass/install-hyprglass.sh"
+chmod +x "$CHROOT/usr/local/bin/fox-bench" "$CHROOT/usr/share/foxos/desktop/hyprglass/install-hyprglass.sh" "$CHROOT/usr/share/foxos/desktop/scripts/install-end4-pc.sh" "$CHROOT/usr/share/foxos/desktop/scripts/install-sekaipop.sh" "$CHROOT/usr/share/foxos/desktop/scripts/install-archeclipse.sh"
 cp "$ROOT/desktop/hyprland/hyprland.conf" "$CHROOT/etc/skel/.config/hypr/hyprland.conf"
 cp "$ROOT/desktop/hyprland/hyprland.lua" "$CHROOT/etc/skel/.config/hypr/hyprland.lua"
 mkdir -p "$CHROOT/etc/skel/.config/foxos"
 cp "$ROOT/desktop/themes/theme-dark.lua" "$CHROOT/etc/skel/.config/foxos/theme.lua"
+cp "$ROOT/desktop/themes/theme-dark.conf" "$CHROOT/etc/skel/.config/foxos/theme.conf"
+echo "dark" > "$CHROOT/etc/skel/.config/foxos/theme"
+echo "macos" > "$CHROOT/etc/skel/.config/foxos/ui"
+cat > "$CHROOT/etc/skel/.config/hypr/hyprpaper.conf" <<'HYPRPAPER'
+preload = /usr/share/foxos/wallpapers/fox-dark.svg
+wallpaper = , /usr/share/foxos/wallpapers/fox-dark.svg
+HYPRPAPER
 cp "$ROOT/hardware/lenovo-loq/ryzen.md" "$CHROOT/usr/share/foxos/ryzen.md" 2>/dev/null || true
 # Dock nwg-dock-hyprland: NAO existe pacote no Ubuntu 24.04 (so
 # Arch/openSUSE; o upstream instala compilando do fonte: Go + gtk3 +
@@ -273,14 +285,16 @@ echo "[3/5] live: usuario ubuntu + autologin tty1 + Hyprland ..."
 # WLR_RENDERER_ALLOW_SOFTWARE=1: permite o fallback para render por
 # software (llvmpipe) em VM sem GPU (VirtualBox); com GPU real o
 # Hyprland continua usando o renderer de hardware.
-chroot "$CHROOT" useradd -m -s /bin/bash -G sudo,audio,video,plugdev,netdev ubuntu
+chroot "$CHROOT" id -u ubuntu >/dev/null 2>&1 \
+  || chroot "$CHROOT" useradd -m -s /bin/bash -G sudo,audio,video,plugdev,netdev ubuntu
 chroot "$CHROOT" passwd -d ubuntu
 cp -r "$CHROOT/etc/skel/." "$CHROOT/home/ubuntu/"
 mkdir -p "$CHROOT/etc/systemd/system/getty@tty1.service.d"
+# Autologin apenas no live (boot=casper no cmdline); no sistema instalado pede login normal.
 cat > "$CHROOT/etc/systemd/system/getty@tty1.service.d/autologin.conf" <<'AUTOLOGIN'
 [Service]
 ExecStart=
-ExecStart=-/sbin/agetty --autologin ubuntu --noclear %I $TERM
+ExecStart=-/bin/sh -c 'if grep -qw boot=casper /proc/cmdline; then exec /sbin/agetty --autologin ubuntu --noclear %I $TERM; else exec /sbin/agetty --noclear %I $TERM; fi'
 AUTOLOGIN
 cat > "$CHROOT/home/ubuntu/.bash_profile" <<'PROFILE'
 # FoxOS live: sobe o Hyprland ao logar no tty1.
@@ -294,6 +308,7 @@ PROFILE
 chown -R ubuntu:ubuntu "$CHROOT/home/ubuntu"
 echo 'foxos' > "$CHROOT/etc/hostname"
 
+rm -f "$CHROOT/tmp/packages.txt" "$CHROOT/tmp/packages-nvidia.txt" "$CHROOT/tmp/packages-ppa.txt"
 echo "[4/5] squashfs ..."
 mksquashfs "$CHROOT" "$WORK/filesystem.squashfs" -comp xz -noappend
 
@@ -332,8 +347,10 @@ echo "[5/5] ISO (grub-mkrescue: BIOS + UEFI) ..."
 # acha /casper direto no dispositivo iso9660.
 mkdir -p "$WORK/iso/casper" "$WORK/iso/boot/grub"
 cp "$WORK/filesystem.squashfs" "$WORK/iso/casper/filesystem.squashfs"
-cp "$CHROOT"/boot/vmlinuz-* "$WORK/iso/casper/vmlinuz"
-cp "$CHROOT"/boot/initrd.img-* "$WORK/iso/casper/initrd"
+VMLINUZ="$(ls -1v "$CHROOT"/boot/vmlinuz-* | tail -1)"
+INITRD="$(ls -1v "$CHROOT"/boot/initrd.img-* | tail -1)"
+cp "$VMLINUZ" "$WORK/iso/casper/vmlinuz"
+cp "$INITRD" "$WORK/iso/casper/initrd"
 cat > "$WORK/iso/boot/grub/grub.cfg" <<GRUB
 set timeout=5
 menuentry "FoxOS $VERSION Live" {

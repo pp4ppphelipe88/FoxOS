@@ -16,12 +16,15 @@ Uso:
 """
 import json
 import os
+import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-CATALOG = ROOT / "catalog.json"
+_INSTALLED_CATALOG = Path("/usr/share/foxos/store/catalog.json")
+CATALOG = ROOT / "catalog.json" if (ROOT / "catalog.json").exists() else _INSTALLED_CATALOG
 DESKTOP_DIR = Path.home() / ".local" / "share" / "applications"
 DRY_RUN = os.environ.get("FOXSTORE_DRY_RUN") == "1"
 
@@ -29,6 +32,10 @@ DRY_RUN = os.environ.get("FOXSTORE_DRY_RUN") == "1"
 def load_catalog():
     with open(CATALOG, encoding="utf-8") as f:
         return json.load(f)["apps"]
+
+
+def is_root():
+    return getattr(os, "geteuid", lambda: -1)() == 0
 
 
 def run(cmd, check=False):
@@ -60,15 +67,37 @@ def is_webapp_installed(appid):
     return (DESKTOP_DIR / f"foxos-{appid}.desktop").exists()
 
 
-def installed_sources(app):
+def installed_sources(app, apt_set=None, flatpak_set=None):
     out = []
-    if app.get("apt") and is_apt_installed(app["apt"]):
-        out.append("apt")
-    if app.get("flatpak") and is_flatpak_installed(app["flatpak"]):
-        out.append("flatpak")
+    if app.get("apt"):
+        ok = (app["apt"] in apt_set) if apt_set is not None else is_apt_installed(app["apt"])
+        if ok:
+            out.append("apt")
+    if app.get("flatpak"):
+        ok = (app["flatpak"] in flatpak_set) if flatpak_set is not None else is_flatpak_installed(app["flatpak"])
+        if ok:
+            out.append("flatpak")
     if app.get("webapp") and is_webapp_installed(app["id"]):
         out.append("webapp")
     return out
+
+
+def batch_installed_sets(apps):
+    """Consulta apt e flatpak uma unica vez para todo o catalogo."""
+    apt_pkgs = [a["apt"] for a in apps if a.get("apt")]
+    apt_set = set()
+    if apt_pkgs and not DRY_RUN:
+        r = run(["dpkg-query", "-W", "-f=${Package}\t${Status}\n", *apt_pkgs])
+        for line in r.stdout.splitlines():
+            parts = line.split("\t", 1)
+            if len(parts) == 2 and "install ok installed" in parts[1]:
+                apt_set.add(parts[0])
+    flatpak_set = set()
+    if not DRY_RUN and shutil.which("flatpak"):
+        r = run(["flatpak", "list", "--app", "--columns=application"])
+        if r.returncode == 0:
+            flatpak_set = set(r.stdout.split())
+    return apt_set, flatpak_set
 
 
 def find(app_id):
@@ -82,6 +111,7 @@ def find(app_id):
 def cmd_list(args):
     cat = None
     only_installed = False
+    as_json = False
     i = 0
     while i < len(args):
         if args[i] == "--category" and i + 1 < len(args):
@@ -90,18 +120,29 @@ def cmd_list(args):
         elif args[i] == "--installed":
             only_installed = True
             i += 1
+        elif args[i] == "--json":
+            as_json = True
+            i += 1
         else:
             i += 1
-    for app in load_catalog():
+    apps = load_catalog()
+    apt_set, flatpak_set = batch_installed_sets(apps)
+    rows = []
+    for app in apps:
         if cat and app["category"] != cat:
             continue
-        inst = installed_sources(app)
+        inst = installed_sources(app, apt_set=apt_set, flatpak_set=flatpak_set)
         if only_installed and not inst:
+            continue
+        if as_json:
+            rows.append({**app, "installed": inst})
             continue
         src = ",".join(s for s in ("apt", "flatpak", "webapp") if app.get(s))
         mark = " [instalado: " + ",".join(inst) + "]" if inst else ""
         print(f"{app['id']:12} {app['name']:28} {app['category']:14} ({src}){mark}")
         print(f"{'':12} {app['description']}")
+    if as_json:
+        print(json.dumps(rows, ensure_ascii=False))
 
 
 def cmd_search(args):
@@ -130,38 +171,53 @@ def cmd_info(args):
     print("  instalado via:", ", ".join(inst) if inst else "nao instalado")
 
 
+def print_cmd_error(r, prefix):
+    msg = (r.stderr or r.stdout or "").strip()
+    if msg:
+        print(f"{prefix}: {msg.splitlines()[-1]}", file=sys.stderr)
+    else:
+        print(f"{prefix} (exit {r.returncode})", file=sys.stderr)
+
+
 def install_apt(pkg):
-    if os.geteuid() != 0:
+    if not is_root() and not DRY_RUN:
         print("apt precisa de root: rode com sudo foxstore install ... --source apt")
         return 1
     r = run(["apt-get", "update"])
     if r.returncode != 0:
-        print("apt-get update falhou")
+        print_cmd_error(r, "apt-get update falhou")
         return 1
     r = run(["apt-get", "install", "-y", pkg])
+    if r.returncode != 0:
+        print_cmd_error(r, f"apt-get install {pkg} falhou")
     return r.returncode
 
 
 def install_flatpak(appid):
     r = run(["flatpak", "remote-list", "--columns=name"])
-    if "flathub" not in r.stdout.split():
+    if not DRY_RUN and "flathub" not in r.stdout.split():
         print("Flathub nao configurado. Rode: flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo")
         return 1
-    scope = "--user" if os.geteuid() != 0 else "--system"
+    scope = "--user" if not is_root() else "--system"
     r = run(["flatpak", "install", "-y", scope, "flathub", appid])
+    if r.returncode != 0:
+        print_cmd_error(r, f"flatpak install {appid} falhou")
     return r.returncode
 
 
 def install_webapp(app):
+    url = app["webapp"]
+    if not url.startswith(("https://", "http://")):
+        print(f"foxstore: URL invalida para web app: {url}")
+        return 1
     DESKTOP_DIR.mkdir(parents=True, exist_ok=True)
     path = DESKTOP_DIR / f"foxos-{app['id']}.desktop"
-    url = app["webapp"]
     launcher = app.get("webapp_browser", "xdg-open")
     content = (
         "[Desktop Entry]\n"
         f"Name={app['name']}\n"
         f"Comment={app['description']}\n"
-        f"Exec={launcher} {url}\n"
+        f"Exec={shlex.quote(launcher)} {shlex.quote(url)}\n"
         "Terminal=false\nType=Application\n"
         f"Categories={app['category']};\n"
         "Icon=foxos\n"
@@ -187,10 +243,31 @@ def remove_webapp(app):
     return 1
 
 
+def parse_app_and_source(args, usage):
+    source = None
+    positional = []
+    i = 0
+    while i < len(args):
+        if args[i] == "--source":
+            if i + 1 >= len(args):
+                print("foxstore: --source exige um valor (apt|flatpak|webapp)")
+                sys.exit(1)
+            source = args[i + 1]
+            if source not in ("apt", "flatpak", "webapp"):
+                print(f"foxstore: fonte invalida: {source} (use apt|flatpak|webapp)")
+                sys.exit(1)
+            i += 2
+        else:
+            positional.append(args[i])
+            i += 1
+    if not positional:
+        print(usage)
+        sys.exit(1)
+    return positional[0], source
+
+
 def cmd_install(args):
-    app_id, source = args[0], None
-    if "--source" in args:
-        source = args[args.index("--source") + 1]
+    app_id, source = parse_app_and_source(args, "uso: foxstore install <id> [--source apt|flatpak|webapp]")
     app = find(app_id)
     if source is None:
         # preferencia: flatpak (sandbox, nao mexe no sistema) > apt > webapp
@@ -213,9 +290,7 @@ def cmd_install(args):
 
 
 def cmd_remove(args):
-    app_id, source = args[0], None
-    if "--source" in args:
-        source = args[args.index("--source") + 1]
+    app_id, source = parse_app_and_source(args, "uso: foxstore remove <id> [--source apt|flatpak|webapp]")
     app = find(app_id)
     if source is None:
         inst = installed_sources(app)
@@ -225,35 +300,42 @@ def cmd_remove(args):
         source = inst[0]
     print(f"Removendo {app['name']} ({source})...")
     if source == "apt":
-        if os.geteuid() != 0:
+        if not is_root() and not DRY_RUN:
             print("apt precisa de root: rode com sudo")
             return 1
-        return run(["apt-get", "remove", "-y", app["apt"]]).returncode
+        r = run(["apt-get", "remove", "-y", app["apt"]])
+        if r.returncode != 0:
+            print_cmd_error(r, f"apt-get remove {app['apt']} falhou")
+        return r.returncode
     if source == "flatpak":
-        scope = "--user" if os.geteuid() != 0 else "--system"
-        return run(["flatpak", "uninstall", "-y", scope, app["flatpak"]]).returncode
+        scope = "--user" if not is_root() else "--system"
+        r = run(["flatpak", "uninstall", "-y", scope, app["flatpak"]])
+        if r.returncode != 0:
+            print_cmd_error(r, f"flatpak uninstall {app['flatpak']} falhou")
+        return r.returncode
     return remove_webapp(app)
 
 
 def cmd_status(_args):
     print("== Fox Store — status ==")
-    print("apt:", "OK" if run(["which", "apt-get"]).returncode == 0 else "ausente")
+    print("apt:", "OK" if shutil.which("apt-get") else "ausente")
     r = run(["flatpak", "--version"])
     print("flatpak:", r.stdout.strip() if r.returncode == 0 else "ausente (instale: sudo apt install flatpak)")
     r = run(["flatpak", "remote-list", "--columns=name"])
     print("flathub:", "configurado" if "flathub" in r.stdout.split() else "NAO configurado")
     apps = load_catalog()
-    n = sum(1 for a in apps if installed_sources(a))
+    apt_set, flatpak_set = batch_installed_sets(apps)
+    n = sum(1 for a in apps if installed_sources(a, apt_set=apt_set, flatpak_set=flatpak_set))
     print(f"apps do catalogo instalados: {n}/{len(apps)}")
 
 
 def cmd_update(_args):
     rc = 0
-    if os.geteuid() == 0:
+    if is_root() or DRY_RUN:
         rc |= run(["apt-get", "update"]).returncode
     else:
         print("apt update precisa de root — pulado (rode com sudo para atualizar o apt)")
-    if run(["which", "flatpak"]).returncode == 0:
+    if shutil.which("flatpak"):
         rc |= run(["flatpak", "update", "-y"]).returncode
     return rc
 

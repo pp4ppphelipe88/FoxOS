@@ -10,14 +10,18 @@ diretamente, e nada inventa controle (ver docs/CONTROL-CENTER.md).
 Requer: python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1.
 Sem esses pacotes, o script avisa e sai — use `foxctl` no terminal.
 """
+import os
+import shutil
 import subprocess
 import sys
+import threading
+from pathlib import Path
 
 try:
     import gi
     gi.require_version("Gtk", "4.0")
     gi.require_version("Adw", "1")
-    from gi.repository import Adw, Gtk
+    from gi.repository import Adw, GLib, Gtk
 except Exception as exc:  # noqa: BLE001 - ambiente sem GTK
     print("Centro de Controle precisa de GTK4/libadwaita:")
     print("  sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1")
@@ -26,9 +30,29 @@ except Exception as exc:  # noqa: BLE001 - ambiente sem GTK
     sys.exit(1)
 
 
-def run(cmd, timeout=20):
+def is_root():
+    return getattr(os, "geteuid", lambda: -1)() == 0
+
+
+def _bin_or_repo(name, rel_path):
+    found = shutil.which(name)
+    if found:
+        return found
+    candidate = Path(__file__).resolve().parent.parent / rel_path
+    return str(candidate) if candidate.exists() else name
+
+
+FOXCTL = _bin_or_repo("foxctl", "foxctl/foxctl")
+FOX_OTA = _bin_or_repo("fox-ota", "ota/fox-ota")
+
+
+def run(cmd, timeout=20, env=None):
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        merged_env = None
+        if env:
+            merged_env = os.environ.copy()
+            merged_env.update(env)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=merged_env)
         return r.returncode, (r.stdout + r.stderr).strip()
     except subprocess.TimeoutExpired:
         return 1, "tempo esgotado"
@@ -42,6 +66,11 @@ def first_line(text, default="—"):
         if line.strip():
             return line.strip()
     return default
+
+
+def last_line(text, default="concluido"):
+    lines = [l.strip() for l in text.splitlines() if l.strip()]
+    return lines[-1] if lines else default
 
 
 class ControlCenter(Adw.Application):
@@ -84,43 +113,144 @@ class ControlCenter(Adw.Application):
         row.add_suffix(b)
         return b
 
+    def run_action(self, win, cmd, btn=None, on_done=None, timeout=20):
+        if btn is not None:
+            btn.set_sensitive(False)
+
+        def worker():
+            rc, out = run(cmd, timeout=timeout)
+            GLib.idle_add(self._finish_action, win, btn, rc, out, on_done)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    @staticmethod
+    def _finish_action(win, btn, rc, out, on_done):
+        if btn is not None:
+            btn.set_sensitive(True)
+        if on_done is not None:
+            on_done(rc, out)
+        msg = last_line(out, "OK" if rc == 0 else "falhou")
+        if rc != 0:
+            msg = f"Erro: {msg}"
+        win.add_toast(Adw.Toast.new(msg))
+        return False
+
     # -- paginas --------------------------------------------------------
     def add_page_appearance(self, win):
         page = Adw.PreferencesPage(title="Aparência", icon_name="display-brightness-symbolic")
         win.add(page)
         g = self.group(page, "Tema claro/escuro (v0.4 — ver docs/THEMES.md)")
-        _rc, out = run(["foxctl", "theme", "status"])
+        _rc, out = run([FOXCTL, "theme", "status"])
         row = self.row(g, "Tema atual", first_line(out.splitlines(), "dark (padrao)"))
-        self.button(row, "Claro", lambda _b: run(["foxctl", "theme", "light"]), style="suggested-action")
-        self.button(row, "Escuro", lambda _b: run(["foxctl", "theme", "dark"]))
+
+        def refresh_theme(_rc, _out):
+            _, cur = run([FOXCTL, "theme", "status"])
+            row.set_subtitle(first_line(cur.splitlines(), "dark (padrao)"))
+
+        self.button(
+            row, "Claro",
+            lambda b: self.run_action(win, [FOXCTL, "theme", "light"], b, refresh_theme),
+            style="suggested-action",
+        )
+        self.button(
+            row, "Escuro",
+            lambda b: self.run_action(win, [FOXCTL, "theme", "dark"], b, refresh_theme),
+        )
         self.row(g, "O que muda", "Hyprland (bordas/sombra), Waybar, papel de parede (raposa FoxOS) e apps GTK. Persistido entre sessoes.")
+
+        ug = self.group(page, "Interface / Shell do Desktop (macOS-like, end4-pC, SekaiPop, ArchEclipse)")
+        _rc, ui_out = run([FOXCTL, "ui", "status"])
+        ui_row = self.row(ug, "UI atual", first_line(ui_out.splitlines(), "macos"))
+
+        def refresh_ui(_rc, _out):
+            _, cur = run([FOXCTL, "ui", "status"])
+            ui_row.set_subtitle(first_line(cur.splitlines(), "macos"))
+
+        self.button(
+            ui_row, "macOS-like",
+            lambda b: self.run_action(win, [FOXCTL, "ui", "macos"], b, refresh_ui),
+            style="suggested-action",
+        )
+        self.button(
+            ui_row, "end4-pC",
+            lambda b: self.run_action(win, [FOXCTL, "ui", "end4-pc"], b, refresh_ui),
+        )
+        self.button(
+            ui_row, "SekaiPop",
+            lambda b: self.run_action(win, [FOXCTL, "ui", "sekaipop"], b, refresh_ui),
+        )
+        self.button(
+            ui_row, "ArchEclipse",
+            lambda b: self.run_action(win, [FOXCTL, "ui", "archeclipse"], b, refresh_ui),
+        )
+        install_row = self.row(
+            ug, "Instalar end4-pC (Quickshell)",
+            "Baixa github.com/pctrade/end4-pC em ~/.config/quickshell/end4-pC e instala o Quickshell.",
+        )
+        self.button(
+            install_row, "Instalar / Atualizar",
+            lambda b: self.run_action(win, [FOXCTL, "ui", "install-end4"], b, refresh_ui, timeout=300),
+        )
+        sekai_row = self.row(
+            ug, "Instalar SekaiPop (Quickshell — experimental)",
+            "Baixa github.com/Blapples/SekaiPop em ~/.config/quickshell/sekaipop (mira Arch/Qt 6.7+).",
+        )
+        self.button(
+            sekai_row, "Instalar / Atualizar",
+            lambda b: self.run_action(win, [FOXCTL, "ui", "install-sekaipop"], b, refresh_ui, timeout=300),
+        )
+        ae_row = self.row(
+            ug, "Instalar ArchEclipse (Quickshell — experimental)",
+            "Baixa github.com/AymanLyesri/ArchEclipse em ~/.config/quickshell/archeclipse (mira Arch).",
+        )
+        self.button(
+            ae_row, "Instalar / Atualizar",
+            lambda b: self.run_action(win, [FOXCTL, "ui", "install-archeclipse"], b, refresh_ui, timeout=300),
+        )
 
     def add_page_wifi(self, win):
         page = Adw.PreferencesPage(title="Wi-Fi", icon_name="network-wireless-symbolic")
         win.add(page)
         g = self.group(page, "Wi-Fi")
-        _rc, out = run(["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi", "list", "ifname", "wlan0"])
-        active = next((l.split(":", 1)[1] for l in out.splitlines() if l.startswith("sim:")), "")
-        row = self.row(g, "Rede atual", active or "desconectado / sem Wi-Fi")
-        self.button(row, "Ligar", lambda _b: run(["nmcli", "radio", "wifi", "on"]))
-        self.button(row, "Desligar", lambda _b: run(["nmcli", "radio", "wifi", "off"]))
+
+        def current_ssid():
+            _rc, out = run(["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi", "list"], env={"LC_ALL": "C"})
+            return next(
+                (l.split(":", 1)[1] for l in out.splitlines() if l.startswith(("yes:", "sim:"))),
+                "",
+            )
+
+        row = self.row(g, "Rede atual", current_ssid() or "desconectado / sem Wi-Fi")
+
+        def refresh_wifi(_rc, _out):
+            row.set_subtitle(current_ssid() or "desconectado / sem Wi-Fi")
+
+        self.button(row, "Ligar", lambda b: self.run_action(win, ["nmcli", "radio", "wifi", "on"], b, refresh_wifi))
+        self.button(row, "Desligar", lambda b: self.run_action(win, ["nmcli", "radio", "wifi", "off"], b, refresh_wifi))
         _rc, saved = run(["nmcli", "-t", "-f", "NAME", "connection", "show"])
         for name in saved.splitlines()[:8]:
             if not name.strip():
                 continue
             r = self.row(g, f"Rede salva: {name}")
-            self.button(r, "Conectar", lambda _b, n=name: run(["nmcli", "connection", "up", n]))
-        self.row(g, "Nova rede com senha", "Use o terminal: nmcli dev wifi connect <SSID> password <senha> (v0.3 nao pede senha na GUI)")
+            self.button(r, "Conectar", lambda b, n=name: self.run_action(win, ["nmcli", "connection", "up", n], b, refresh_wifi))
+        self.row(g, "Nova rede com senha", "Use o terminal: nmcli dev wifi connect <SSID> password <senha>")
 
     def add_page_bluetooth(self, win):
         page = Adw.PreferencesPage(title="Bluetooth", icon_name="bluetooth-symbolic")
         win.add(page)
         g = self.group(page, "Bluetooth")
-        _rc, out = run(["bluetoothctl", "show"])
-        powered = "Powered: yes" in out
-        row = self.row(g, "Bluetooth", "ligado" if powered else "desligado / ausente")
-        self.button(row, "Ligar", lambda _b: run(["bluetoothctl", "power", "on"]))
-        self.button(row, "Desligar", lambda _b: run(["bluetoothctl", "power", "off"]))
+
+        def bt_state():
+            _rc, out = run(["bluetoothctl", "show"])
+            return "ligado" if "Powered: yes" in out else "desligado / ausente"
+
+        row = self.row(g, "Bluetooth", bt_state())
+
+        def refresh_bt(_rc, _out):
+            row.set_subtitle(bt_state())
+
+        self.button(row, "Ligar", lambda b: self.run_action(win, ["bluetoothctl", "power", "on"], b, refresh_bt))
+        self.button(row, "Desligar", lambda b: self.run_action(win, ["bluetoothctl", "power", "off"], b, refresh_bt))
         _rc, paired = run(["bluetoothctl", "devices", "Paired"])
         for line in paired.splitlines()[:8]:
             parts = line.split(" ", 2)
@@ -131,42 +261,81 @@ class ControlCenter(Adw.Application):
         page = Adw.PreferencesPage(title="Tela", icon_name="display-symbolic")
         win.add(page)
         g = self.group(page, "Brilho")
-        _rc, out = run(["brightnessctl", "info"])
-        cur = first_line([l for l in out.splitlines() if "Current brightness" in l] or [""])
-        row = self.row(g, "Brilho atual", cur)
+
+        def current_brightness():
+            _rc, out = run(["brightnessctl", "info"])
+            return first_line([l for l in out.splitlines() if "Current brightness" in l] or [""])
+
+        row = self.row(g, "Brilho atual", current_brightness())
+
+        def refresh_brightness(_rc, _out):
+            row.set_subtitle(current_brightness())
+
         for pct in ("25", "50", "75", "100"):
-            self.button(row, f"{pct}%", lambda _b, p=pct: run(["foxctl", "brightness", p]))
-        self.row(g, "Luz noturna", "Nao implementada no Hyprland (v0.3) — sem filtro de luz azul nativo.")
+            self.button(
+                row, f"{pct}%",
+                lambda b, p=pct: self.run_action(win, [FOXCTL, "brightness", p], b, refresh_brightness),
+            )
+        self.row(g, "Luz noturna", "Nao implementada no Hyprland — sem filtro de luz azul nativo.")
 
     def add_page_sound(self, win):
         page = Adw.PreferencesPage(title="Som", icon_name="audio-speakers-symbolic")
         win.add(page)
         g = self.group(page, "Volume")
-        _rc, out = run(["pactl", "get-sink-volume", "@DEFAULT_SINK@"])
-        row = self.row(g, "Saida padrao", out or "PipeWire/pactl ausente")
-        self.button(row, "Mudo", lambda _b: run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"]))
+
+        def current_volume():
+            _rc, out = run(["pactl", "get-sink-volume", "@DEFAULT_SINK@"])
+            _rc_m, mute = run(["pactl", "get-sink-mute", "@DEFAULT_SINK@"])
+            if not out:
+                return "PipeWire/pactl ausente"
+            return f"{first_line(out)} ({mute})" if mute else first_line(out)
+
+        row = self.row(g, "Saida padrao", current_volume())
+
+        def refresh_sound(_rc, _out):
+            row.set_subtitle(current_volume())
+
+        self.button(
+            row, "Mudo",
+            lambda b: self.run_action(win, ["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"], b, refresh_sound),
+        )
 
     def add_page_power(self, win):
         page = Adw.PreferencesPage(title="Energia", icon_name="battery-symbolic")
         win.add(page)
         g = self.group(page, "Bateria e perfil")
-        _rc, out = run(["foxctl", "battery"])
+        _rc, out = run([FOXCTL, "battery"])
         self.row(g, "Bateria", first_line(out.splitlines(), "nao detectada"))
         _rc, prof = run(["powerprofilesctl", "get"])
         row = self.row(g, "Perfil de energia", prof or "power-profiles-daemon ausente")
+
+        def refresh_power(_rc, _out):
+            _, p = run(["powerprofilesctl", "get"])
+            if p:
+                row.set_subtitle(p)
+
         for mode in ("powersave", "balanced", "performance"):
-            self.button(row, mode, lambda _b, m=mode: run(["foxctl", "power", m]))
+            self.button(
+                row, mode,
+                lambda b, m=mode: self.run_action(win, [FOXCTL, "power", m], b, refresh_power),
+            )
 
     def add_page_gpu(self, win):
         page = Adw.PreferencesPage(title="GPU", icon_name="video-display-symbolic")
         win.add(page)
         g = self.group(page, "GPU do LOQ (BIOS: hibrido ou integrado — sem dGPU-only)")
-        _rc, out = run(["foxctl", "gpu", "status"])
+        _rc, out = run([FOXCTL, "gpu", "status"])
         row = self.row(g, "Modo atual", first_line(out.splitlines()))
+
+        def refresh_gpu(_rc, _out):
+            _, st = run([FOXCTL, "gpu", "status"])
+            row.set_subtitle(first_line(st.splitlines()))
+
         for mode in ("hybrid", "integrated", "nvidia"):
+            cmd = [FOXCTL, "gpu", mode] if is_root() else ["pkexec", FOXCTL, "gpu", mode]
             self.button(
                 row, mode,
-                lambda _b, m=mode: run(["foxctl", "gpu", m]),
+                lambda b, c=cmd: self.run_action(win, c, b, refresh_gpu, timeout=60),
                 style="suggested-action" if mode == "hybrid" else None,
             )
         self.row(g, "Aviso", "Trocar o modo pede root e exige reiniciar a sessao. Ver docs/GPU.md.")
@@ -175,23 +344,45 @@ class ControlCenter(Adw.Application):
         page = Adw.PreferencesPage(title="Ventoinha", icon_name="fan-symbolic")
         win.add(page)
         g = self.group(page, "Ventoinha (leitura real via hwmon; controle indireto — docs/FAN.md)")
-        _rc, out = run(["foxctl", "fan", "status"])
+        _rc, out = run([FOXCTL, "fan", "status"])
         lines = [l for l in out.splitlines() if "RPM" in l or "sem leitura" in l]
         self.row(g, "RPM", first_line(lines, "sem leitura de RPM no kernel padrao"))
-        row = self.row(g, "Perfil termico", "via power-profiles-daemon (firmware decide a ventoinha)")
+        _rc, prof = run(["powerprofilesctl", "get"])
+        row = self.row(g, "Perfil termico", f"atual: {prof or '?'} (via power-profiles-daemon)")
+
+        def refresh_fan(_rc, _out):
+            _, p = run(["powerprofilesctl", "get"])
+            if p:
+                row.set_subtitle(f"atual: {p} (via power-profiles-daemon)")
+
         for mode in ("quiet", "balanced", "performance"):
-            self.button(row, mode, lambda _b, m=mode: run(["foxctl", "fan", m]))
+            self.button(
+                row, mode,
+                lambda b, m=mode: self.run_action(win, [FOXCTL, "fan", m], b, refresh_fan),
+            )
         self.row(g, "Curva manual", "Trancada/experimental na v0.4: foxctl fan curve (so com modulo de terceiros). Ver docs/FAN.md.")
 
     def add_page_updates(self, win):
         page = Adw.PreferencesPage(title="Atualizações", icon_name="software-update-available-symbolic")
         win.add(page)
         g = self.group(page, "Sistema e OTA")
-        _rc, out = run(["fox-ota", "status"])
-        self.row(g, "OTA", first_line(out.splitlines(), "fox-ota nao instalado"))
+        _rc, out = run([FOX_OTA, "status"])
+        ota_row = self.row(g, "OTA", first_line(out.splitlines(), "fox-ota nao instalado"))
         row = self.row(g, "Atualizar o sistema", "Cria snapshot antes (timeshift) e depois atualiza via apt + flatpak.")
-        self.button(row, "Verificar", lambda _b: run(["fox-ota", "check"]), style="suggested-action")
-        self.button(row, "Atualizar agora", lambda _b: run(["pkexec", "fox-ota", "update"]))
+
+        def on_check(_rc, check_out):
+            ota_row.set_subtitle(first_line(check_out.splitlines(), "verificado"))
+
+        update_cmd = [FOX_OTA, "update"] if is_root() else ["pkexec", FOX_OTA, "update"]
+        self.button(
+            row, "Verificar",
+            lambda b: self.run_action(win, [FOX_OTA, "check"], b, on_check, timeout=30),
+            style="suggested-action",
+        )
+        self.button(
+            row, "Atualizar agora",
+            lambda b: self.run_action(win, update_cmd, b, on_check, timeout=300),
+        )
 
 
 def main():

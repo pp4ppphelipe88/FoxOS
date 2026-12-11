@@ -16,26 +16,38 @@
 #   btrfs com subvolume @ — ver docs/OTA.md.
 set -uo pipefail
 DRY_RUN=0; NO_SNAP=0
+ARGS=()
 for a in "$@"; do
-  [ "$a" = "--dry-run" ] && DRY_RUN=1
-  [ "$a" = "--no-snapshot" ] && NO_SNAP=1
+  case "$a" in
+    --dry-run) DRY_RUN=1 ;;
+    --no-snapshot) NO_SNAP=1 ;;
+    *) ARGS+=("$a") ;;
+  esac
 done
-VERSION_FILE="${FOX_OTA_VERSION_FILE:-/usr/share/foxos/VERSION}"
+set -- ${ARGS[@]+"${ARGS[@]}"}
+REPO_VERSION="$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)/VERSION"
+if [ -n "${FOX_OTA_VERSION_FILE:-}" ]; then
+  VERSION_FILE="$FOX_OTA_VERSION_FILE"
+elif [ -r /usr/share/foxos/VERSION ]; then
+  VERSION_FILE=/usr/share/foxos/VERSION
+else
+  VERSION_FILE="$REPO_VERSION"
+fi
 REMOTE_URL="${FOX_OTA_REMOTE:-https://raw.githubusercontent.com/pp4ppphelipe88/FoxOS/main/VERSION}"
 
 die() { echo "fox-ota: $*" >&2; exit 1; }
 run() { [ "$DRY_RUN" = 1 ] && { echo "[dry-run] $*"; return 0; }; "$@"; }
 need_root() { [ "$(id -u)" = 0 ] || [ "$DRY_RUN" = 1 ] || die "precisa de root/sudo para '$1'"; }
 
-local_version() { [ -r "$VERSION_FILE" ] && cat "$VERSION_FILE" | tr -d ' \n' || echo "desconhecida"; }
+local_version() { [ -r "$VERSION_FILE" ] && tr -d ' \r\n' < "$VERSION_FILE" || echo "desconhecida"; }
 
 remote_version() {
   command -v curl >/dev/null || { echo "curl ausente"; return 1; }
-  curl -fsSL --max-time 15 "$REMOTE_URL" 2>/dev/null | tr -d ' \n' || echo "indisponivel"
+  curl -fsSL --max-time 15 "$REMOTE_URL" 2>/dev/null | tr -d ' \r\n' || echo "indisponivel"
 }
 
 apt_upgradable() {
-  apt-get -s upgrade 2>/dev/null | grep -c '^Inst ' || echo 0
+  apt-get -s upgrade 2>/dev/null | grep -c '^Inst ' || true
 }
 
 snapshot_backend() {
@@ -44,6 +56,28 @@ snapshot_backend() {
     echo snapper; return 0
   fi
   echo none
+}
+
+do_snapshot() {
+  need_root snapshot
+  if [ "$DRY_RUN" = 1 ]; then
+    echo "[dry-run] criaria snapshot via timeshift (rsync) ou snapper (btrfs), se instalado"
+    return 0
+  fi
+  local backend
+  backend="$(snapshot_backend)"
+  case "$backend" in
+    timeshift)
+      echo "Criando snapshot (timeshift, rsync)..."
+      run sudo timeshift --create --comments "fox-ota $(date +%F_%H%M) v$(local_version)" --scripted
+      ;;
+    snapper)
+      echo "Criando snapshot (snapper, btrfs)..."
+      run sudo snapper -c root create --description "fox-ota $(date +%F_%H%M) v$(local_version)"
+      ;;
+    *) die "nenhum backend de snapshot: instale o timeshift (sudo apt install timeshift)";;
+  esac
+  echo "Snapshot criado. Verifique com: fox-ota list"
 }
 
 cmd="${1:-help}"
@@ -72,24 +106,7 @@ check)
   echo "pacotes atualizaveis (apt): $(apt_upgradable)"
   ;;
 snapshot)
-  need_root snapshot
-  if [ "$DRY_RUN" = 1 ]; then
-    echo "[dry-run] criaria snapshot via timeshift (rsync) ou snapper (btrfs), se instalado"
-    exit 0
-  fi
-  backend="$(snapshot_backend)"
-  case "$backend" in
-    timeshift)
-      echo "Criando snapshot (timeshift, rsync)..."
-      run sudo timeshift --create --comments "fox-ota $(date +%F_%H%M) v$(local_version)" --scripted
-      ;;
-    snapper)
-      echo "Criando snapshot (snapper, btrfs)..."
-      run sudo snapper -c root create --description "fox-ota $(date +%F_%H%M) v$(local_version)"
-      ;;
-    *) die "nenhum backend de snapshot: instale o timeshift (sudo apt install timeshift)";;
-  esac
-  echo "Snapshot criado. Verifique com: fox-ota list";;
+  do_snapshot;;
 list)
   backend="$(snapshot_backend)"
   case "$backend" in
@@ -101,7 +118,7 @@ update)
   need_root update
   if [ "$NO_SNAP" = 0 ]; then
     echo "== [1/3] snapshot antes de atualizar =="
-    if [ "$DRY_RUN" = 1 ]; then "$0" snapshot --dry-run || die "snapshot falhou"; else "$0" snapshot || die "snapshot falhou — atualizacao cancelada (use --no-snapshot para ignorar)"; fi
+    do_snapshot || die "snapshot falhou — atualizacao cancelada (use --no-snapshot para ignorar)"
   else
     echo "== snapshot pulado (--no-snapshot) =="
   fi

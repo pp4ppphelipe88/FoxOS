@@ -4,7 +4,8 @@
 #   status | gpu [hybrid|integrated|nvidia|status] | fan [auto|quiet|balanced|performance|status|probe|curve ...]
 #   run [--gpu|--igpu] <comando...> | power [balanced|performance|powersave|status]
 #   brightness [0-100|status] | battery | drivers | update | doctor
-#   theme [light|dark|status] | store <args...> | control-center | ota <args...>
+#   theme [light|dark|status] | ui [macos|end4-pc|sekaipop|archeclipse|status|install-end4|install-sekaipop|install-archeclipse]
+#   store <args...> | control-center | ota <args...>
 # v0.4: theme claro/escuro (ver docs/THEMES.md); gpu/status entendem
 # plataforma AMD (LOQ Ryzen, ver hardware/lenovo-loq/ryzen.md); fan curve
 # e EXPERIMENTAL e protegido (ver docs/FAN.md) — nunca escreve no EC.
@@ -16,7 +17,25 @@
 # (ver docs/FAN.md). run --gpu faz PRIME offload por app.
 set -uo pipefail
 DRY_RUN=0; [ "${FOXCTL_DRY_RUN:-0}" = 1 ] && DRY_RUN=1
-for a in "$@"; do [ "$a" = "--dry-run" ] && DRY_RUN=1; done
+ARGS=()
+if [ "${1:-}" = "run" ] || { [ "${1:-}" = "--dry-run" ] && [ "${2:-}" = "run" ]; }; then
+  for a in "$@"; do
+    if [ "$a" = "--dry-run" ] && [ "${#ARGS[@]}" -le 1 ]; then
+      DRY_RUN=1
+    else
+      ARGS+=("$a")
+    fi
+  done
+else
+  for a in "$@"; do
+    if [ "$a" = "--dry-run" ]; then
+      DRY_RUN=1
+    else
+      ARGS+=("$a")
+    fi
+  done
+fi
+set -- ${ARGS[@]+"${ARGS[@]}"}
 
 die() { echo "foxctl: $*" >&2; exit 1; }
 run() { [ "$DRY_RUN" = 1 ] && { echo "[dry-run] $*"; return 0; }; "$@"; }
@@ -25,7 +44,7 @@ need_root() { [ "$(id -u)" = 0 ] || [ "$DRY_RUN" = 1 ] || die "precisa de root/s
 cmd="${1:-help}"
 case "$cmd" in
 help|--help|-h)
-  sed -n '2,13p' "$0"; echo; echo "Comandos: status gpu fan run power brightness battery drivers update doctor theme store control-center ota";;
+  sed -n '2,14p' "$0"; echo; echo "Comandos: status gpu fan run power brightness battery drivers update doctor theme ui store control-center ota";;
 store)
   shift
   if command -v foxstore >/dev/null; then exec foxstore "$@";
@@ -34,12 +53,108 @@ store)
 control-center)
   if command -v fox-control-center >/dev/null; then exec fox-control-center;
   elif [ -x "$(dirname "$0")/../control-center/fox-control-center.py" ]; then exec python3 "$(dirname "$0")/../control-center/fox-control-center.py";
+  elif [ -f /usr/share/foxos/control-center/fox-control-center.py ]; then exec python3 /usr/share/foxos/control-center/fox-control-center.py;
   else die "centro de controle nao instalado (make install-control-center)"; fi;;
 ota)
   shift
   if command -v fox-ota >/dev/null; then exec fox-ota "$@";
   elif [ -x "$(dirname "$0")/../ota/fox-ota" ]; then exec "$(dirname "$0")/../ota/fox-ota" "$@";
   else die "fox-ota nao instalado (make install-ota)"; fi;;
+ui)
+  mode="${2:-status}"
+  install_flag=0
+  for a in "${@:3}"; do [ "$a" = "--install" ] && install_flag=1; done
+  UI_DIR="$HOME/.config/foxos"
+  QS_BASE="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell"
+  REPO_DIR="$(cd "$(dirname "$0")/.." 2>/dev/null && pwd || echo /usr/share/foxos)"
+  find_ui_installer() {
+    local script="$1"
+    for p in "$REPO_DIR/desktop/scripts/$script" "/usr/share/foxos/desktop/scripts/$script"; do
+      [ -f "$p" ] && { echo "$p"; return 0; }
+    done
+    return 1
+  }
+  switch_quickshell_ui() {
+    local ui_id="$1" qs_name="$2" inst_script="$3" inst_cmd="$4" label="$5"
+    local cfg_dir="$QS_BASE/$qs_name"
+    if [ "$install_flag" = 1 ] && [ "$DRY_RUN" = 0 ]; then
+      local inst
+      inst="$(find_ui_installer "$inst_script")" || die "ui $ui_id: script $inst_script nao encontrado"
+      bash "$inst"
+    fi
+    if [ "$DRY_RUN" = 1 ]; then
+      echo "[dry-run] verificaria qs + $cfg_dir/shell.qml, gravaria '$ui_id' em $UI_DIR/ui, encerraria waybar/dock/swaync/hyprpaper e iniciaria 'qs -c $qs_name'"
+      return 0
+    fi
+    command -v qs >/dev/null || die "ui $ui_id: 'qs' (Quickshell) nao instalado. Rode: $inst_cmd"
+    [ -f "$cfg_dir/shell.qml" ] || die "ui $ui_id: $qs_name nao encontrado em $cfg_dir. Rode: $inst_cmd"
+    mkdir -p "$UI_DIR"
+    echo "$ui_id" > "$UI_DIR/ui"
+    pkill -x waybar 2>/dev/null || true
+    pkill -x nwg-dock-hyprland 2>/dev/null || true
+    pkill -x swaync 2>/dev/null || true
+    pkill -x hyprpaper 2>/dev/null || true
+    command -v hyprctl >/dev/null && hyprctl reload 2>/dev/null || true
+    if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+      pkill -x qs 2>/dev/null || true
+      nohup qs -c "$qs_name" >/dev/null 2>&1 &
+    fi
+    echo "UI aplicada: $ui_id ($label, persistido em $UI_DIR/ui)"
+  }
+  case "$mode" in
+    status)
+      cur="macos"
+      [ -f "$UI_DIR/ui" ] && cur="$(tr -d ' \r\n' < "$UI_DIR/ui")"
+      echo "UI atual: ${cur:-macos} (opcoes: macos | end4-pc | sekaipop | archeclipse)"
+      command -v qs >/dev/null && echo "  quickshell (qs): instalado ($(command -v qs))" || echo "  quickshell (qs): NAO instalado"
+      [ -f "$QS_BASE/end4-pC/shell.qml" ] && echo "  end4-pC: instalado em $QS_BASE/end4-pC" || echo "  end4-pC: NAO instalado (instale com: foxctl ui install-end4)"
+      [ -f "$QS_BASE/sekaipop/shell.qml" ] && echo "  sekaipop: instalado em $QS_BASE/sekaipop" || echo "  sekaipop: NAO instalado (instale com: foxctl ui install-sekaipop)"
+      [ -f "$QS_BASE/archeclipse/shell.qml" ] && echo "  archeclipse: instalado em $QS_BASE/archeclipse" || echo "  archeclipse: NAO instalado (instale com: foxctl ui install-archeclipse)"
+      ;;
+    install-end4)
+      inst="$(find_ui_installer install-end4-pc.sh)" || die "ui install-end4: script install-end4-pc.sh nao encontrado"
+      [ "$DRY_RUN" = 1 ] && bash "$inst" --dry-run || bash "$inst"
+      ;;
+    install-sekaipop)
+      inst="$(find_ui_installer install-sekaipop.sh)" || die "ui install-sekaipop: script install-sekaipop.sh nao encontrado"
+      [ "$DRY_RUN" = 1 ] && bash "$inst" --dry-run || bash "$inst"
+      ;;
+    install-archeclipse)
+      inst="$(find_ui_installer install-archeclipse.sh)" || die "ui install-archeclipse: script install-archeclipse.sh nao encontrado"
+      [ "$DRY_RUN" = 1 ] && bash "$inst" --dry-run || bash "$inst"
+      ;;
+    macos|default|padrao)
+      if [ "$DRY_RUN" = 1 ]; then
+        echo "[dry-run] gravaria 'macos' em $UI_DIR/ui, encerraria qs e iniciaria waybar + hyprpaper + nwg-dock-hyprland + swaync"
+        exit 0
+      fi
+      mkdir -p "$UI_DIR"
+      echo "macos" > "$UI_DIR/ui"
+      pkill -x qs 2>/dev/null || true
+      command -v hyprctl >/dev/null && hyprctl reload 2>/dev/null || true
+      if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+        pkill -x waybar 2>/dev/null || true
+        pkill -x nwg-dock-hyprland 2>/dev/null || true
+        pkill -x swaync 2>/dev/null || true
+        pkill -x hyprpaper 2>/dev/null || true
+        command -v waybar >/dev/null && nohup waybar >/dev/null 2>&1 &
+        command -v hyprpaper >/dev/null && nohup hyprpaper >/dev/null 2>&1 &
+        command -v nwg-dock-hyprland >/dev/null && nohup nwg-dock-hyprland -d -i 48 -x >/dev/null 2>&1 &
+        command -v swaync >/dev/null && nohup swaync >/dev/null 2>&1 &
+      fi
+      echo "UI aplicada: macos (padrao FoxOS, persistido em $UI_DIR/ui)"
+      ;;
+    end4-pc|end4-pC|end4)
+      switch_quickshell_ui "end4-pc" "end4-pC" "install-end4-pc.sh" "foxctl ui install-end4" "Material 3 / Quickshell"
+      ;;
+    sekaipop|SekaiPop)
+      switch_quickshell_ui "sekaipop" "sekaipop" "install-sekaipop.sh" "foxctl ui install-sekaipop" "SekaiPop / Quickshell"
+      ;;
+    archeclipse|ArchEclipse)
+      switch_quickshell_ui "archeclipse" "archeclipse" "install-archeclipse.sh" "foxctl ui install-archeclipse" "ArchEclipse / Quickshell"
+      ;;
+    *) die "ui: use macos|end4-pc|sekaipop|archeclipse|status|install-end4|install-sekaipop|install-archeclipse";;
+  esac;;
 theme)
   mode="${2:-status}"
   THEME_DIR="$HOME/.config/foxos"
@@ -49,33 +164,50 @@ theme)
       cur="dark"
       [ -f "$THEME_DIR/theme" ] && cur="$(cat "$THEME_DIR/theme")"
       echo "Tema atual: $cur"
-      echo "Arquivos: $THEME_DIR/theme.conf (Hyprland), Waybar style.css, hyprpaper.conf"
+      echo "Arquivos: $THEME_DIR/theme.lua + theme.conf (Hyprland), Waybar style.css, hyprpaper.conf"
       ;;
     light|dark)
+      conf_src=""
+      lua_src=""
+      waybar_src=""
+      wall_src=""
+      for base in "$REPO_DIR" /usr/share/foxos "$THEME_DIR"; do
+        [ -z "$conf_src" ] && [ -f "$base/desktop/themes/theme-$mode.conf" ] && conf_src="$base/desktop/themes/theme-$mode.conf"
+        [ -z "$conf_src" ] && [ -f "$base/themes/theme-$mode.conf" ] && conf_src="$base/themes/theme-$mode.conf"
+        [ -z "$lua_src" ] && [ -f "$base/desktop/themes/theme-$mode.lua" ] && lua_src="$base/desktop/themes/theme-$mode.lua"
+        [ -z "$lua_src" ] && [ -f "$base/themes/theme-$mode.lua" ] && lua_src="$base/themes/theme-$mode.lua"
+        if [ -z "$waybar_src" ]; then
+          if [ "$mode" = light ]; then
+            [ -f "$base/desktop/waybar/style-light.css" ] && waybar_src="$base/desktop/waybar/style-light.css"
+            [ -z "$waybar_src" ] && [ -f "$base/style-light.css" ] && waybar_src="$base/style-light.css"
+          else
+            [ -f "$base/desktop/waybar/style.css" ] && waybar_src="$base/desktop/waybar/style.css"
+            [ -z "$waybar_src" ] && [ -f "$base/style.css" ] && waybar_src="$base/style.css"
+          fi
+        fi
+        for wdir in "$base/desktop/wallpapers" "$base/wallpapers" "$HOME/.local/share/foxos/wallpapers"; do
+          if [ -z "$wall_src" ] && [ -f "$wdir/fox-$mode.svg" ]; then
+            wall_src="$wdir/fox-$mode.svg"
+            break
+          fi
+        done
+      done
+      [ -n "$conf_src" ] || [ -n "$lua_src" ] || die "theme: template theme-$mode.{lua,conf} nao encontrado (rode dentro do repo FoxOS ou make install-theme)"
+      if [ "$DRY_RUN" = 1 ]; then
+        echo "[dry-run] aplicaria tema '$mode' (lua=${lua_src:-ausente}, conf=${conf_src:-ausente}, waybar=${waybar_src:-inalterada}, wallpaper=${wall_src:-inalterado})"
+        exit 0
+      fi
       mkdir -p "$THEME_DIR" "$HOME/.config/hypr" "$HOME/.config/waybar"
       echo "$mode" > "$THEME_DIR/theme"
-      # Hyprland: copia o template do tema (repo ou instalado em /usr/share/foxos)
-      for base in "$REPO_DIR" /usr/share/foxos; do
-        if [ -f "$base/desktop/themes/theme-$mode.conf" ]; then
-          cp "$base/desktop/themes/theme-$mode.conf" "$THEME_DIR/theme.conf"
-          if [ -f "$base/desktop/waybar/style${mode:+.css}" ] && [ "$mode" = light ]; then
-            cp "$base/desktop/waybar/style-light.css" "$HOME/.config/waybar/style.css"
-          elif [ -f "$base/desktop/waybar/style.css" ] && [ "$mode" = dark ]; then
-            cp "$base/desktop/waybar/style.css" "$HOME/.config/waybar/style.css"
-          fi
-          for wdir in "$base/desktop/wallpapers" "$base/wallpapers"; do
-            if [ -f "$wdir/fox-$mode.svg" ]; then
-              cat > "$HOME/.config/hypr/hyprpaper.conf" <<EOF
-preload = $wdir/fox-$mode.svg
-wallpaper = , $wdir/fox-$mode.svg
+      [ -n "$conf_src" ] && cp "$conf_src" "$THEME_DIR/theme.conf"
+      [ -n "$lua_src" ] && cp "$lua_src" "$THEME_DIR/theme.lua"
+      [ -n "$waybar_src" ] && cp "$waybar_src" "$HOME/.config/waybar/style.css"
+      if [ -n "$wall_src" ]; then
+        cat > "$HOME/.config/hypr/hyprpaper.conf" <<EOF
+preload = $wall_src
+wallpaper = , $wall_src
 EOF
-              break
-            fi
-          done
-          break
-        fi
-      done
-      [ -f "$THEME_DIR/theme.conf" ] || die "theme: template theme-$mode.conf nao encontrado (rode dentro do repo FoxOS ou make install-theme)"
+      fi
       # Apps GTK (Store, Centro de Controle) seguem o color-scheme do GNOME
       if command -v gsettings >/dev/null; then
         gsettings set org.gnome.desktop.interface color-scheme "prefer-$mode" 2>/dev/null || true
@@ -84,8 +216,8 @@ EOF
       fi
       # Aplica sem reiniciar a sessao (quando possivel)
       command -v hyprctl >/dev/null && hyprctl reload 2>/dev/null || true
-      if command -v hyprpaper >/dev/null; then pkill hyprpaper 2>/dev/null || true; (hyprpaper >/dev/null 2>&1 &) fi
-      if command -v waybar >/dev/null; then pkill waybar 2>/dev/null || true; (waybar >/dev/null 2>&1 &); fi
+      if command -v hyprpaper >/dev/null; then pkill -x hyprpaper 2>/dev/null || true; nohup hyprpaper >/dev/null 2>&1 & fi
+      if command -v waybar >/dev/null; then pkill -x waybar 2>/dev/null || true; nohup waybar >/dev/null 2>&1 & fi
       echo "Tema aplicado: $mode (persistido em $THEME_DIR/theme)"
       ;;
     *) die "theme: use light|dark|status";;
@@ -126,7 +258,7 @@ gpu)
         die "gpu: sem dGPU NVIDIA neste LOQ Ryzen — prime-select nao se aplica (so Radeon integrada). Ver hardware/lenovo-loq/ryzen.md"
       fi
       need_root gpu
-      command -v prime-select >/dev/null || die "prime-select nao instalado (Ubuntu + nvidia-prime). Rode: foxctl drivers"
+      command -v prime-select >/dev/null || [ "$DRY_RUN" = 1 ] || die "prime-select nao instalado (Ubuntu + nvidia-prime). Rode: foxctl drivers"
       echo "Trocando GPU para $mode (BIOS LOQ: sem dGPU-only — hibrido/integrado via software)..."
       run sudo prime-select "$mode"
       echo "Reinicie a sessao para aplicar."
@@ -178,7 +310,6 @@ fan)
       echo "-- DMI:"; echo "  vendor=$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null) product=$(cat /sys/class/dmi/id/product_name 2>/dev/null) family=$(cat /sys/class/dmi/id/product_family 2>/dev/null)"
       ;;
     auto|quiet|balanced|performance)
-      need_root fan
       # Controle INDIRETO e honesto: nao existe curva EC manual no kernel
       # padrao do LOQ (ver docs/FAN.md). O perfil de energia muda o
       # comportamento termico do firmware, que decide a ventoinha.
@@ -186,8 +317,8 @@ fan)
       elif [ "$mode" = quiet ]; then prof=power-saver;
       else prof=balanced; fi
       echo "Perfil de ventoinha '$mode' -> power-profiles-daemon: $prof (controle indireto via firmware; curva manual nao existe no kernel padrao)."
-      if command -v powerprofilesctl >/dev/null; then
-        run sudo powerprofilesctl set "$prof"
+      if command -v powerprofilesctl >/dev/null || [ "$DRY_RUN" = 1 ]; then
+        run powerprofilesctl set "$prof"
       else
         die "power-profiles-daemon nao instalado"
       fi
@@ -220,9 +351,18 @@ fan)
           fi
           ;;
         set)
-          file="${4:-}"
+          shift 3
+          file=""
+          exp_flag=0
+          for arg in "$@"; do
+            if [ "$arg" = "--experimental" ]; then
+              exp_flag=1
+            elif [ -z "$file" ]; then
+              file="$arg"
+            fi
+          done
           [ -n "$file" ] && [ -f "$file" ] || die "fan curve set: informe um arquivo de curva (foxctl fan curve set <arquivo> --experimental)"
-          [ "${5:-}" = "--experimental" ] && [ "${FOXOS_FAN_EXPERIMENTAL:-0}" = 1 ] || {
+          [ "$exp_flag" = 1 ] && [ "${FOXOS_FAN_EXPERIMENTAL:-0}" = 1 ] || {
             echo "PERIGO: escrever curva de ventoinha mexe no controle termico do EC." >&2
             echo "So faca isso se voce leu docs/FAN.md e entende o risco (travamento/thermal runaway)." >&2
             echo "Para prosseguir: FOXOS_FAN_EXPERIMENTAL=1 foxctl fan curve set <arquivo> --experimental" >&2
@@ -257,12 +397,17 @@ run)
   [ "$#" -ge 3 ] || die "run: informe o comando (ex.: foxctl run --gpu glxgears)"
   shift 2
   if [ "$mode" = "--gpu" ]; then
+    if [ "$DRY_RUN" = 1 ]; then
+      echo "[dry-run] __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia __VK_LAYER_NV_optimus=NVIDIA_only $*"
+      exit 0
+    fi
     if ! command -v nvidia-smi >/dev/null 2>&1 && ! lspci -nn 2>/dev/null | grep -qi nvidia; then
       die "run --gpu: NVIDIA nao detectada (driver ausente, VMD ligado no BIOS, ou GPU desligada?)"
     fi
     echo "PRIME offload NVIDIA: $*"
     __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia __VK_LAYER_NV_optimus=NVIDIA_only exec "$@"
   else
+    [ "$DRY_RUN" = 1 ] && { echo "[dry-run] $*"; exit 0; }
     exec "$@"
   fi;;
 power)
@@ -270,18 +415,31 @@ power)
   case "$mode" in
     status) powerprofilesctl get 2>/dev/null || tlp-stat -s 2>/dev/null | head -5 || echo "sem gerenciador de energia detectado";;
     balanced|performance|powersave)
-      need_root power
-      if command -v powerprofilesctl >/dev/null; then run sudo powerprofilesctl set "$mode";
-      elif command -v tlp >/dev/null; then run sudo tlp "$mode";
-      else die "nenhum gerenciador de energia encontrado"; fi;;
+      if command -v powerprofilesctl >/dev/null || [ "$DRY_RUN" = 1 ]; then
+        prof="$mode"; [ "$mode" = powersave ] && prof=power-saver
+        run powerprofilesctl set "$prof"
+      elif command -v tlp >/dev/null; then
+        need_root power
+        run sudo tlp "$mode"
+      else
+        die "nenhum gerenciador de energia encontrado"
+      fi;;
     *) die "power: use balanced|performance|powersave|status";;
   esac;;
 brightness)
   arg="${2:-status}"
   if [ "$arg" = status ]; then brightnessctl info 2>/dev/null | head -4 || echo "brightnessctl nao instalado"; exit 0; fi
-  run brightnessctl set "${arg}%";;
+  command -v brightnessctl >/dev/null || [ "$DRY_RUN" = 1 ] || die "brightnessctl nao instalado"
+  val="${arg%\%}"
+  if [[ "$val" =~ ^[0-9]+$ ]] && [ "$val" -ge 0 ] && [ "$val" -le 100 ]; then
+    run brightnessctl set "${val}%"
+  else
+    die "brightness: informe um percentual entre 0 e 100 (ou 'status')"
+  fi;;
 battery)
-  upower -i "$(upower -e 2>/dev/null | grep -i battery | head -1)" 2>/dev/null \
+  bat="$(upower -e 2>/dev/null | grep -i battery | head -1 || true)"
+  [ -n "$bat" ] || { echo "bateria nao detectada (upower)"; exit 0; }
+  upower -i "$bat" 2>/dev/null \
     | grep -E 'state|percentage|time to|energy-full|capacity' || echo "bateria nao detectada (upower)";;
 drivers)
   echo "== Drivers =="
@@ -295,6 +453,14 @@ doctor)
   for t in prime-select nvidia-smi brightnessctl upower powerprofilesctl sensors; do
     command -v "$t" >/dev/null && echo "OK   $t" || echo "FALTA $t"
   done
+  for t in Hyprland waybar wofi; do
+    command -v "$t" >/dev/null && echo "OK   $t (desktop)" || echo "FALTA $t (desktop)"
+  done
+  if [ -f "$HOME/.config/hypr/hyprland.lua" ] || [ -f "$HOME/.config/hypr/hyprland.conf" ]; then
+    echo "OK   config Hyprland ($HOME/.config/hypr/)"
+  else
+    echo "FALTA config Hyprland em $HOME/.config/hypr/"
+  fi
   for t in foxstore fox-ota flatpak timeshift; do
     command -v "$t" >/dev/null && echo "OK   $t (fase 3)" || echo "FALTA $t (fase 3)"
   done
@@ -307,6 +473,23 @@ doctor)
     lspci -nn 2>/dev/null | grep -qi nvidia && echo "OK   dGPU NVIDIA presente (LOQ Ryzen + NVIDIA)" || echo "INFO sem dGPU NVIDIA (LOQ Ryzen so com Radeon)"
   fi
   [ -f "$HOME/.config/foxos/theme" ] && echo "OK   tema: $(cat "$HOME/.config/foxos/theme") (fase 4)" || echo "INFO tema nao definido ainda (padrao: dark; foxctl theme light|dark)"
+  cur_ui="macos"; [ -f "$HOME/.config/foxos/ui" ] && cur_ui="$(tr -d ' \r\n' < "$HOME/.config/foxos/ui")"
+  echo "OK   UI ativa: ${cur_ui:-macos} (foxctl ui macos|end4-pc|sekaipop|archeclipse)"
+  if command -v qs >/dev/null && [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/end4-pC/shell.qml" ]; then
+    echo "OK   end4-pC (Quickshell) instalado"
+  else
+    echo "INFO end4-pC opcional nao instalado (foxctl ui install-end4)"
+  fi
+  if command -v qs >/dev/null && [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/sekaipop/shell.qml" ]; then
+    echo "OK   sekaipop (Quickshell) instalado"
+  else
+    echo "INFO sekaipop opcional nao instalado (foxctl ui install-sekaipop)"
+  fi
+  if command -v qs >/dev/null && [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/archeclipse/shell.qml" ]; then
+    echo "OK   archeclipse (Quickshell) instalado"
+  else
+    echo "INFO archeclipse opcional nao instalado (foxctl ui install-archeclipse)"
+  fi
   fan_found=0
   for hw in /sys/class/hwmon/hwmon*/fan*_input; do [ -r "$hw" ] && fan_found=1; done
   [ "$fan_found" = 1 ] && echo "OK   leitura de RPM da ventoinha (hwmon)" || echo "AVISO sem leitura de RPM (hwmon) — esperado no LOQ padrao (docs/FAN.md)"

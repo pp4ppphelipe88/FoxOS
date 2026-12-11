@@ -20,6 +20,10 @@ install-desktop:
 
 install-foxctl:
 	install -m 0755 foxctl/foxctl /usr/local/bin/foxctl
+	mkdir -p /usr/share/foxos/desktop/scripts
+	install -m 0755 desktop/scripts/install-end4-pc.sh /usr/share/foxos/desktop/scripts/install-end4-pc.sh
+	install -m 0755 desktop/scripts/install-sekaipop.sh /usr/share/foxos/desktop/scripts/install-sekaipop.sh
+	install -m 0755 desktop/scripts/install-archeclipse.sh /usr/share/foxos/desktop/scripts/install-archeclipse.sh
 	foxctl doctor || true
 
 install-installer:
@@ -27,14 +31,16 @@ install-installer:
 
 check:
 	@echo "== bash -n =="
-	@for f in build/build-iso.sh build/validate-packages.sh foxctl/foxctl desktop/scripts/*.sh desktop/hyprland/hyprglass/*.sh hardware/lenovo-loq/*.sh installer/*.sh ota/fox-ota benchmarks/fox-bench; do \
+	@for f in build/build-iso.sh build/validate-packages.sh foxctl/foxctl desktop/scripts/*.sh desktop/launchpad/*.sh desktop/hyprland/hyprglass/*.sh hardware/lenovo-loq/*.sh installer/*.sh ota/fox-ota benchmarks/fox-bench; do \
 		[ -f "$$f" ] && bash -n "$$f" && echo "OK $$f"; done
 	@echo "== python -m py_compile =="
-	@python3 -m py_compile store/foxstore control-center/fox-control-center.py && echo "OK python"
+	@python3 -m py_compile store/foxstore store/fox-store.py control-center/fox-control-center.py && echo "OK python"
 	@echo "== SVG dos papeis de parede =="
 	@python3 -c "import xml.etree.ElementTree as ET; [ET.parse(f) for f in ('desktop/wallpapers/fox-dark.svg','desktop/wallpapers/fox-light.svg')]; print('OK wallpapers SVG')"
 	@echo "== catalogo JSON da Fox Store =="
 	@python3 -c "import json; c=json.load(open('store/catalog.json')); print(f\"OK catalogo: {len(c['apps'])} apps\")"
+	@echo "== dock config JSON =="
+	@python3 -c "import json; d=json.load(open('desktop/dock/dock.json')); print(f\"OK dock: {len(d['pinned'])} pinned\")"
 	@echo "== calamares YAML =="
 	@python3 -c "import yaml,glob,sys; [yaml.safe_load(open(f)) for f in sorted(glob.glob('installer/calamares/**/*.conf',recursive=True)+glob.glob('installer/calamares/**/*.desc',recursive=True))]; print('OK calamares YAML')" \
 		|| echo "(pyyaml ausente — validacao YAML pulada)" 
@@ -69,7 +75,7 @@ install-ota:
 
 install-theme:
 	mkdir -p /usr/share/foxos/desktop/themes /usr/share/foxos/desktop/waybar /usr/share/foxos/wallpapers
-	cp desktop/themes/theme-dark.conf desktop/themes/theme-light.conf /usr/share/foxos/desktop/themes/
+	cp desktop/themes/theme-dark.conf desktop/themes/theme-light.conf desktop/themes/theme-dark.lua desktop/themes/theme-light.lua /usr/share/foxos/desktop/themes/
 	cp desktop/waybar/style.css desktop/waybar/style-light.css /usr/share/foxos/desktop/waybar/
 	cp desktop/wallpapers/fox-dark.svg desktop/wallpapers/fox-light.svg /usr/share/foxos/wallpapers/
 	@echo "Temas instalados. Ativar: foxctl theme light | foxctl theme dark"

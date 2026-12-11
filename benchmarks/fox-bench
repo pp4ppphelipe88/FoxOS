@@ -19,20 +19,38 @@
 #   compare <resultado1.json> <resultado2.json>
 set -uo pipefail
 
-OUT_DIR="${FOX_BENCH_OUT:-benchmarks/results}"
+if [ -n "${FOX_BENCH_OUT:-}" ]; then
+  OUT_DIR="$FOX_BENCH_OUT"
+elif [ -d benchmarks ]; then
+  OUT_DIR="benchmarks/results"
+else
+  OUT_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/foxos/benchmarks"
+fi
 MINUTES=5
 INTERVAL=30
 
 die() { echo "fox-bench: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "falta '$1' — instale: sudo apt install $2"; }
+is_pos_int() { [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -ge 1 ]; }
 
-json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+# Aceita --out <dir> antes do subcomando
+while [ "${1:-}" = "--out" ]; do
+  [ -n "${2:-}" ] || die "--out exige um diretorio"
+  OUT_DIR="$2"; shift 2
+done
 
 cmd="${1:-help}"
 case "$cmd" in
 help|--help|-h)
   sed -n '2,20p' "$0";;
 boot)
+  shift
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --out) [ -n "${2:-}" ] || die "--out exige um diretorio"; OUT_DIR="$2"; shift 2;;
+      *) die "boot: opcao desconhecida '$1'";;
+    esac
+  done
   need systemd-analyze systemd
   echo "== Boot (systemd-analyze) =="
   systemd-analyze
@@ -41,71 +59,128 @@ boot)
   mkdir -p "$OUT_DIR"
   f="$OUT_DIR/boot-$(date +%Y%m%d-%H%M%S).json"
   total="$(systemd-analyze 2>/dev/null | head -1)"
-  kernel="$(systemd-analyze 2>/dev/null | grep -o 'Startup finished in [^ ]*' | awk '{print $4}' || echo '?')"
   python3 - "$f" "$total" <<'PY'
 import json, sys
 f, total = sys.argv[1], sys.argv[2]
-json.dump({"test": "boot", "summary": total, "tool": "systemd-analyze"}, open(f, "w"), indent=2)
+with open(f, "w", encoding="utf-8") as fh:
+    json.dump({"test": "boot", "summary": total, "tool": "systemd-analyze"}, fh, indent=2)
 print(f"JSON salvo em: {f}")
 PY
   ;;
 battery)
   shift
   while [ $# -gt 0 ]; do
-    case "$1" in --minutes) MINUTES="$2"; shift 2;; --interval) INTERVAL="$2"; shift 2;; *) die "battery: opcao desconhecida '$1'";; esac
+    case "$1" in
+      --minutes) [ -n "${2:-}" ] || die "--minutes exige um numero"; MINUTES="$2"; shift 2;;
+      --interval) [ -n "${2:-}" ] || die "--interval exige um numero"; INTERVAL="$2"; shift 2;;
+      --out) [ -n "${2:-}" ] || die "--out exige um diretorio"; OUT_DIR="$2"; shift 2;;
+      *) die "battery: opcao desconhecida '$1'";;
+    esac
   done
+  is_pos_int "$MINUTES" || die "battery: --minutes deve ser inteiro >= 1"
+  is_pos_int "$INTERVAL" || die "battery: --interval deve ser inteiro >= 1"
   need upower upower
-  bat="$(upower -e 2>/dev/null | grep -i battery | head -1)"
+  bat="$(upower -e 2>/dev/null | grep -i battery | head -1 || true)"
   [ -n "$bat" ] || die "nenhuma bateria detectada (upower)"
   echo "== Bateria: $MINUTES min, amostra a cada ${INTERVAL}s =="
   echo "Bateria: $bat"
   mkdir -p "$OUT_DIR"
   f="$OUT_DIR/battery-$(date +%Y%m%d-%H%M%S).json"
-  samples=0; first=""; last=""; first_rate=""; last_rate=""
+  samples=0; first=""; last=""; last_rate=""
   end=$(( $(date +%s) + MINUTES * 60 ))
   while [ "$(date +%s)" -lt "$end" ]; do
     info="$(upower -i "$bat" 2>/dev/null)"
-    pct="$(echo "$info" | grep -i percentage | grep -o '[0-9.]*' | head -1)"
-    rate="$(echo "$info" | grep -i 'energy-rate' | grep -o '[0-9.]*' | head -1)"
-    state="$(echo "$info" | grep -i state | awk '{print $2}')"
-    echo "  $(date +%H:%M:%S)  ${pct}%  ${rate:-?} W  $state"
-    [ -z "$first" ] && { first="$pct"; first_rate="$rate"; }
-    last="$pct"; last_rate="$rate"
+    pct="$(echo "$info" | grep -i percentage | grep -o '[0-9.]*' | head -1 || true)"
+    rate="$(echo "$info" | grep -i 'energy-rate' | grep -o '[0-9.]*' | head -1 || true)"
+    state="$(echo "$info" | grep -i state | awk '{print $2}' || true)"
+    echo "  $(date +%H:%M:%S)  ${pct:-?}%  ${rate:-?} W  ${state:-?}"
+    if [ -n "$pct" ]; then
+      [ -z "$first" ] && first="$pct"
+      last="$pct"
+    fi
+    [ -n "$rate" ] && last_rate="$rate"
     samples=$((samples + 1))
     sleep "$INTERVAL"
   done
-  drain="$(python3 -c "print(round($first - $last, 2))" 2>/dev/null || echo '?')"
+  [ "$samples" -gt 0 ] && [ -n "$first" ] && [ -n "$last" ] || die "nenhuma leitura valida de porcentagem obtida do upower"
+  drain="$(python3 - "$first" "$last" <<'PY'
+import sys
+print(round(float(sys.argv[1]) - float(sys.argv[2]), 2))
+PY
+)"
   echo "Dreno em $MINUTES min: ${drain}% (${first}% -> ${last}%)"
   echo "Taxa media: ${last_rate:-?} W (ultima amostra)"
-  [ -n "$last_rate" ] && [ "$last_rate" != "0" ] && python3 -c "print(f'Autonomia estimada a ${last_rate} W: {60 / float('$last_rate'):.1f} h (bateria 60 Wh)')" 2>/dev/null || true
-  python3 - "$f" "$first" "$last" "$drain" "$last_rate" "$MINUTES" "$samples" <<'PY'
+  if [ -n "$last_rate" ]; then
+    python3 - "$last_rate" <<'PY' 2>/dev/null || true
+import sys
+r = float(sys.argv[1])
+if r > 0:
+    print(f"Autonomia estimada a {r} W: {60 / r:.1f} h (bateria 60 Wh)")
+PY
+  fi
+  python3 - "$f" "$first" "$last" "$drain" "${last_rate:-}" "$MINUTES" "$samples" <<'PY'
 import json, sys
 f, first, last, drain, rate, minutes, samples = sys.argv[1:]
-json.dump({"test": "battery", "minutes": int(minutes), "samples": int(samples),
-           "start_pct": float(first), "end_pct": float(last), "drain_pct": float(drain),
-           "last_rate_w": float(rate) if rate else None}, open(f, "w"), indent=2)
+with open(f, "w", encoding="utf-8") as fh:
+    json.dump({
+        "test": "battery",
+        "minutes": int(minutes),
+        "samples": int(samples),
+        "start_pct": float(first),
+        "end_pct": float(last),
+        "drain_pct": float(drain),
+        "last_rate_w": float(rate) if rate else None,
+    }, fh, indent=2)
 print(f"JSON salvo em: {f}")
 PY
   ;;
 fps)
   shift
+  if [ "${1:-}" = "--out" ]; then
+    [ -n "${2:-}" ] || die "--out exige um diretorio"
+    OUT_DIR="$2"; shift 2
+  fi
   [ $# -ge 1 ] || die "fps: informe o comando (ex.: fox-bench fps glxgears)"
   need mangohud mangohud
   mkdir -p "$OUT_DIR"
   stamp="$(date +%Y%m%d-%H%M%S)"
-  log="$OUT_DIR/mangohud-$stamp.log"
+  log="$OUT_DIR/mangohud-$stamp.csv"
+  json_out="$OUT_DIR/fps-$stamp.json"
   echo "== FPS: $* (mangohud, log em $log) =="
   echo "Rode o app/jogo e feche-o quando quiser encerrar a medicao."
   MANGOHUD_CONFIG="output_folder=$OUT_DIR,log_interval=1000,output_file=mangohud-$stamp" mangohud --dlsym "$@"
   echo "-- resultado --"
-  if [ -f "$OUT_DIR/mangohud-$stamp.csv" ]; then
-    python3 - "$OUT_DIR/mangohud-$stamp.csv" <<'PY'
-import csv, sys, statistics
-rows = list(csv.DictReader(open(sys.argv[1])))
-fps = [float(r["fps"]) for r in rows if r.get("fps")]
+  if [ -f "$log" ]; then
+    python3 - "$log" "$json_out" "$*" <<'PY'
+import csv, json, statistics, sys
+csv_path, json_path, cmd_str = sys.argv[1], sys.argv[2], sys.argv[3]
+with open(csv_path, encoding="utf-8", errors="replace") as fh:
+    rows = list(csv.DictReader(fh))
+fps = []
+for r in rows:
+    val = r.get("fps")
+    if val:
+        try:
+            fps.append(float(val))
+        except ValueError:
+            pass
 if fps:
-    print(f"amostras: {len(fps)}  media: {statistics.mean(fps):.1f} FPS  "
-          f"mediana: {statistics.median(fps):.1f}  min 1%: {sorted(fps)[max(0, len(fps)//100)]:.1f}  max: {max(fps):.1f}")
+    mean_v = round(statistics.mean(fps), 1)
+    med_v = round(statistics.median(fps), 1)
+    min1_v = round(sorted(fps)[max(0, len(fps) // 100)], 1)
+    max_v = round(max(fps), 1)
+    print(f"amostras: {len(fps)}  media: {mean_v} FPS  mediana: {med_v}  min 1%: {min1_v}  max: {max_v}")
+    with open(json_path, "w", encoding="utf-8") as out:
+        json.dump({
+            "test": "fps",
+            "command": cmd_str,
+            "samples": len(fps),
+            "mean_fps": mean_v,
+            "median_fps": med_v,
+            "min_1pct_fps": min1_v,
+            "max_fps": max_v,
+        }, out, indent=2)
+    print(f"JSON salvo em: {json_path}")
 else:
     print("sem amostras de FPS no log do mangohud")
 PY
@@ -115,23 +190,33 @@ PY
   ;;
 all)
   shift
-  [ "${1:-}" = "--minutes" ] && MINUTES="$2"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --minutes) [ -n "${2:-}" ] || die "--minutes exige um numero"; MINUTES="$2"; shift 2;;
+      --out) [ -n "${2:-}" ] || die "--out exige um diretorio"; OUT_DIR="$2"; shift 2;;
+      *) die "all: opcao desconhecida '$1'";;
+    esac
+  done
+  is_pos_int "$MINUTES" || die "all: --minutes deve ser inteiro >= 1"
   echo "== fox-bench all =="
-  "$0" boot
+  "$0" --out "$OUT_DIR" boot
   echo
-  "$0" battery --minutes "$MINUTES"
+  "$0" --out "$OUT_DIR" battery --minutes "$MINUTES"
   echo
   if command -v glxgears >/dev/null 2>&1; then
-    timeout 15 "$0" fps glxgears || echo "(fps smoke test interrompido/encerrado)"
+    timeout 15 "$0" --out "$OUT_DIR" fps glxgears || echo "(fps smoke test interrompido/encerrado)"
   else
     echo "fps smoke test pulado: glxgears nao instalado (sudo apt install mesa-utils)"
   fi
   ;;
 compare)
   [ $# -eq 3 ] || die "compare: uso: fox-bench compare <resultado1.json> <resultado2.json>"
+  [ -f "$2" ] || die "compare: arquivo nao encontrado: $2"
+  [ -f "$3" ] || die "compare: arquivo nao encontrado: $3"
   python3 - "$2" "$3" <<'PY'
 import json, sys
-a, b = json.load(open(sys.argv[1])), json.load(open(sys.argv[2]))
+with open(sys.argv[1], encoding="utf-8") as fa, open(sys.argv[2], encoding="utf-8") as fb:
+    a, b = json.load(fa), json.load(fb)
 print(f"{a.get('test')}  |  {sys.argv[1]}  vs  {sys.argv[2]}")
 for k in sorted(set(a) | set(b)):
     if k in ("test",):
