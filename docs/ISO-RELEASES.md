@@ -582,6 +582,65 @@ falha (6) (layout `/casper`) não foi tocada.
 O build completo com os arquivos presentes ainda não rodou: é preciso
 re-disparar o workflow com a tag `v0.4.1`.
 
+## Falha 2026-12-11 (8): ISO boota mas para no `ubuntu login:` do tty1 — sem sessão gráfica (corrigida, aguardando rebuild)
+
+### O que aconteceu
+
+Pedro bootou a ISO (VM, aba "Ubuntu") e a tela parou em:
+
+```
+Ubuntu 24.04 LTS ubuntu tty1
+ubuntu login:
+```
+
+Sem desktop, sem instalador, sem erro visível. O boot em loop da
+falha (6) está resolvido — o casper achou `/casper` e o boot chegou
+ao fim. O que falta é a sessão gráfica em si.
+
+### Causa raiz
+
+Nunca houve gerenciador de login nem autologin no build: nenhum
+`greetd`/`sddm`/`lightdm`/`gdm` em `build/packages.txt`, nenhum
+usuário live criado, nada que inicie o Hyprland. O Hyprland existia
+só como binário + config em `/etc/skel`. O casper sozinho não cria
+sessão gráfica — na ISO oficial do Ubuntu isso vem do gdm + usuário
+live + autologin, que o FoxOS não tinha.
+
+### O que foi corrigido (um único mecanismo, sem DM)
+
+No `build/build-iso.sh`, passo [3/5], depois do dock:
+
+- usuário live `ubuntu` criado já no chroot (`useradd -m`,
+  grupos `sudo,audio,video,plugdev,netdev`, senha vazia com
+  `passwd -d`), e `/etc/skel` copiado para `/home/ubuntu`
+  (a home já nasce com a config do FoxOS: hyprland.lua, waybar,
+  temas, atalho do instalador no Desktop);
+- autologin no tty1 via override do getty
+  (`/etc/systemd/system/getty@tty1.service.d/autologin.conf`,
+  `agetty --autologin ubuntu --noclear`);
+- `~/.bash_profile` sobe o Hyprland quando o login é no tty1, sem
+  `exec` (se o Hyprland cair, o usuário fica no shell e pode ver o
+  erro / rodar de novo, em vez de entrar em loop de login);
+- `WLR_RENDERER_ALLOW_SOFTWARE=1` para permitir o fallback de
+  render por software (llvmpipe) em VM sem GPU; com GPU real o
+  Hyprland continua usando o renderer de hardware.
+- `sudo` adicionado ao `build/packages.txt` (o `useradd -G sudo`
+  falharia sem o grupo).
+
+### Teste imediato (na ISO atual, sem rebuild)
+
+No prompt, logar como `ubuntu` (senha vazia — o casper cria o
+usuário live) e rodar `Hyprland`. Se o desktop subir, o resto da
+pilha (config Lua, Waybar, dock) está OK e só falta o fix acima na
+próxima ISO. Se falhar, o erro na tela / `Hyprland 2>&1 | tee
+/tmp/hypr.log` diz o próximo passo.
+
+### O que ainda NÃO foi testado
+
+O rebuild com o fix ainda não rodou: é preciso re-disparar o
+workflow com uma tag nova (`v0.4.2` — a `v0.4.1` já aponta para o
+commit anterior) e bootar de novo.
+
 ## A versão `v0.0.1b` do log
 
 O log mostrava `== FoxOS build v0.0.1b ==` com o `VERSION` do repo em
