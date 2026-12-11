@@ -254,7 +254,7 @@ gpu)
       fi
       ;;
     hybrid|integrated|nvidia)
-      if grep -qi 'AuthenticAMD' /proc/cpuinfo 2>/dev/null && ! lspci -nn 2>/dev/null | grep -qi nvidia; then
+      if [ "$DRY_RUN" != 1 ] && grep -qi 'AuthenticAMD' /proc/cpuinfo 2>/dev/null && ! lspci -nn 2>/dev/null | grep -qi nvidia; then
         die "gpu: sem dGPU NVIDIA neste LOQ Ryzen — prime-select nao se aplica (so Radeon integrada). Ver hardware/lenovo-loq/ryzen.md"
       fi
       need_root gpu
