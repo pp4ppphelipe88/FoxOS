@@ -8,6 +8,6 @@ window#waybar {
 #workspaces button { padding: 0 8px; color: #aaa; border-radius: 8px; }
 #workspaces button.active { background: rgba(255,255,255,0.18); color: #fff; }
 #custom-logo { font-weight: bold; padding: 0 10px; color: #ff9f43; }
-#clock, #cpu, #memory, #temperature, #battery, #network, #pulseaudio { padding: 0 8px; }
+#custom-terminal, #clock, #cpu, #memory, #temperature, #battery, #network, #pulseaudio { padding: 0 8px; }
 #battery.warning { color: #f5c542; }
 #battery.critical { color: #ff5555; }

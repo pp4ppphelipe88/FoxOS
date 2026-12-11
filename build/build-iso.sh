@@ -197,6 +197,7 @@ echo "[3/5] FoxOS: desktop + foxctl ..."
 mkdir -p "$CHROOT/etc/skel/.config/hypr" "$CHROOT/etc/skel/.config/waybar" "$CHROOT/usr/local/bin"
 cp -r "$ROOT/desktop/hyprland/." "$CHROOT/etc/skel/.config/hypr/"
 cp -r "$ROOT/desktop/waybar/." "$CHROOT/etc/skel/.config/waybar/"
+cp "$ROOT/desktop/waybar/config.json" "$CHROOT/etc/skel/.config/waybar/config.jsonc"
 cp "$ROOT/foxctl/foxctl" "$CHROOT/usr/local/bin/foxctl"
 chmod +x "$CHROOT/usr/local/bin/foxctl"
 cp -r "$ROOT/hardware/lenovo-loq/udev/"*.rules "$CHROOT/etc/udev/rules.d/" 2>/dev/null || true
@@ -230,6 +231,10 @@ cp "$ROOT/desktop/scripts/install-sekaipop.sh" "$CHROOT/usr/share/foxos/desktop/
 cp "$ROOT/desktop/scripts/install-archeclipse.sh" "$CHROOT/usr/share/foxos/desktop/scripts/install-archeclipse.sh"
 cp "$ROOT/desktop/waybar/style-light.css" "$CHROOT/etc/skel/.config/foxos/style-light.css"
 cp "$ROOT/desktop/wallpapers/fox-dark.svg" "$ROOT/desktop/wallpapers/fox-light.svg" "$CHROOT/usr/share/foxos/wallpapers/"
+if [ -x "$CHROOT/usr/bin/rsvg-convert" ]; then
+  chroot "$CHROOT" rsvg-convert -w 1920 -h 1080 /usr/share/foxos/wallpapers/fox-dark.svg -o /usr/share/foxos/wallpapers/fox-dark.png || true
+  chroot "$CHROOT" rsvg-convert -w 1920 -h 1080 /usr/share/foxos/wallpapers/fox-light.svg -o /usr/share/foxos/wallpapers/fox-light.png || true
+fi
 cp "$ROOT/desktop/hyprland/hyprglass/install-hyprglass.sh" "$ROOT/desktop/hyprland/hyprglass/README.md" "$CHROOT/usr/share/foxos/desktop/hyprglass/"
 cp "$ROOT/benchmarks/fox-bench" "$CHROOT/usr/local/bin/fox-bench"
 chmod +x "$CHROOT/usr/local/bin/fox-bench" "$CHROOT/usr/share/foxos/desktop/hyprglass/install-hyprglass.sh" "$CHROOT/usr/share/foxos/desktop/scripts/install-end4-pc.sh" "$CHROOT/usr/share/foxos/desktop/scripts/install-sekaipop.sh" "$CHROOT/usr/share/foxos/desktop/scripts/install-archeclipse.sh"
@@ -240,9 +245,15 @@ cp "$ROOT/desktop/themes/theme-dark.lua" "$CHROOT/etc/skel/.config/foxos/theme.l
 cp "$ROOT/desktop/themes/theme-dark.conf" "$CHROOT/etc/skel/.config/foxos/theme.conf"
 echo "dark" > "$CHROOT/etc/skel/.config/foxos/theme"
 echo "macos" > "$CHROOT/etc/skel/.config/foxos/ui"
-cat > "$CHROOT/etc/skel/.config/hypr/hyprpaper.conf" <<'HYPRPAPER'
-preload = /usr/share/foxos/wallpapers/fox-dark.svg
-wallpaper = , /usr/share/foxos/wallpapers/fox-dark.svg
+WALL_DEF="/usr/share/foxos/wallpapers/fox-dark.svg"
+[ -f "$CHROOT/usr/share/foxos/wallpapers/fox-dark.png" ] && WALL_DEF="/usr/share/foxos/wallpapers/fox-dark.png"
+cat > "$CHROOT/etc/skel/.config/hypr/hyprpaper.conf" <<HYPRPAPER
+splash = false
+wallpaper {
+    monitor =
+    path = $WALL_DEF
+    fit_mode = cover
+}
 HYPRPAPER
 cp "$ROOT/hardware/lenovo-loq/ryzen.md" "$CHROOT/usr/share/foxos/ryzen.md" 2>/dev/null || true
 # Dock nwg-dock-hyprland: NAO existe pacote no Ubuntu 24.04 (so

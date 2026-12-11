@@ -1,1 +1,41 @@
-{"battery":{"format":"{capacity}% {icon}","format-icons":["","","","",""]},"clock":{"format":"{:%a %d %b  %H:%M}","tooltip-format":"{:%Y-%m-%d}"},"cpu":{"format":"{usage}% "},"custom/logo":{"format":"🦊 FoxOS","tooltip":false},"height":28,"hyprland/workspaces":{"format":"{icon}","format-icons":{"1":"1","2":"2","3":"3","4":"4"}},"layer":"top","memory":{"format":"{}% "},"modules-center":["hyprland/workspaces"],"modules-left":["custom/logo","clock"],"modules-right":["cpu","memory","temperature","battery","network","pulseaudio","tray"],"network":{"format-disconnected":"⚠","format-ethernet":"","format-wifi":"{essid} "},"position":"top","pulseaudio":{"format":"{volume}% "},"spacing":4,"temperature":{"critical-threshold":85,"format":"{temperatureC}°C"},"tray":{"spacing":8}}
+{
+  "layer": "top",
+  "position": "top",
+  "height": 28,
+  "spacing": 4,
+  "modules-left": ["custom/logo", "custom/terminal", "clock"],
+  "modules-center": ["hyprland/workspaces"],
+  "modules-right": ["cpu", "memory", "temperature", "battery", "network", "pulseaudio", "tray"],
+  "custom/logo": {
+    "format": "🦊 FoxOS",
+    "on-click": "wofi --show drun",
+    "tooltip": false
+  },
+  "custom/terminal": {
+    "format": ">_ Terminal",
+    "on-click": "kitty",
+    "tooltip": false
+  },
+  "clock": {
+    "format": "{:%a %d %b  %H:%M}",
+    "tooltip-format": "{:%Y-%m-%d}"
+  },
+  "hyprland/workspaces": {
+    "format": "{icon}",
+    "format-icons": { "1": "1", "2": "2", "3": "3", "4": "4" }
+  },
+  "cpu": { "format": "{usage}% " },
+  "memory": { "format": "{}% " },
+  "temperature": { "critical-threshold": 85, "format": "{temperatureC}°C" },
+  "battery": {
+    "format": "{capacity}% {icon}",
+    "format-icons": ["", "", "", "", ""]
+  },
+  "network": {
+    "format-wifi": "{essid} ",
+    "format-ethernet": "",
+    "format-disconnected": "⚠"
+  },
+  "pulseaudio": { "format": "{volume}% " },
+  "tray": { "spacing": 8 }
+}

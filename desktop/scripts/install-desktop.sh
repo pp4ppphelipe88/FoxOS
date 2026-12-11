@@ -13,7 +13,8 @@ sudo add-apt-repository -y ppa:cppiber/hyprland
 sudo apt-get update
 sudo apt-get install -y hyprland hyprlock hypridle hyprpaper \
   hyprpolkitagent xdg-desktop-portal-hyprland \
-  waybar wofi sway-notification-center kitty brightnessctl upower policykit-1-gnome
+  waybar wofi sway-notification-center kitty brightnessctl upower policykit-1-gnome \
+  fonts-font-awesome librsvg2-bin
 # Dock (opcional): compila do fonte no host se o Go existir.
 if command -v go >/dev/null 2>&1; then
   if ! command -v nwg-dock-hyprland >/dev/null 2>&1; then
@@ -36,7 +37,9 @@ else
 fi
 mkdir -p ~/.config/hypr ~/.config/waybar ~/.config/foxos/themes
 cp desktop/hyprland/hyprland.conf desktop/hyprland/hyprland.lua ~/.config/hypr/
-cp desktop/waybar/config.json desktop/waybar/style.css ~/.config/waybar/
+cp desktop/waybar/config.json ~/.config/waybar/config.json
+cp desktop/waybar/config.json ~/.config/waybar/config.jsonc
+cp desktop/waybar/style.css ~/.config/waybar/style.css
 cp desktop/launchpad/launchpad.sh ~/.config/foxos/launchpad.sh
 cp desktop/scripts/minimize.sh ~/.config/foxos/minimize.sh
 chmod +x ~/.config/foxos/launchpad.sh ~/.config/foxos/minimize.sh
@@ -55,15 +58,29 @@ if sudo mkdir -p /usr/share/foxos/desktop/themes /usr/share/foxos/desktop/waybar
   sudo install -m 0755 desktop/scripts/install-sekaipop.sh /usr/share/foxos/desktop/scripts/install-sekaipop.sh
   sudo install -m 0755 desktop/scripts/install-archeclipse.sh /usr/share/foxos/desktop/scripts/install-archeclipse.sh
   sudo cp desktop/wallpapers/fox-dark.svg desktop/wallpapers/fox-light.svg /usr/share/foxos/wallpapers/
+  if command -v rsvg-convert >/dev/null 2>&1; then
+    sudo rsvg-convert -w 1920 -h 1080 /usr/share/foxos/wallpapers/fox-dark.svg -o /usr/share/foxos/wallpapers/fox-dark.png || true
+    sudo rsvg-convert -w 1920 -h 1080 /usr/share/foxos/wallpapers/fox-light.svg -o /usr/share/foxos/wallpapers/fox-light.png || true
+  fi
   WALL_DIR=/usr/share/foxos/wallpapers
 else
   mkdir -p ~/.local/share/foxos/wallpapers
   cp desktop/wallpapers/fox-dark.svg desktop/wallpapers/fox-light.svg ~/.local/share/foxos/wallpapers/
+  if command -v rsvg-convert >/dev/null 2>&1; then
+    rsvg-convert -w 1920 -h 1080 ~/.local/share/foxos/wallpapers/fox-dark.svg -o ~/.local/share/foxos/wallpapers/fox-dark.png || true
+    rsvg-convert -w 1920 -h 1080 ~/.local/share/foxos/wallpapers/fox-light.svg -o ~/.local/share/foxos/wallpapers/fox-light.png || true
+  fi
   WALL_DIR="$HOME/.local/share/foxos/wallpapers"
 fi
+WALL_IMG="$WALL_DIR/fox-dark.svg"
+[ -f "$WALL_DIR/fox-dark.png" ] && WALL_IMG="$WALL_DIR/fox-dark.png"
 cat > ~/.config/hypr/hyprpaper.conf <<EOF
-preload = $WALL_DIR/fox-dark.svg
-wallpaper = , $WALL_DIR/fox-dark.svg
+splash = false
+wallpaper {
+    monitor =
+    path = $WALL_IMG
+    fit_mode = cover
+}
 EOF
 echo "Desktop FoxOS instalado (tema escuro padrao). Escolha Hyprland na tela de login."
 echo "Trocar tema: foxctl theme light | foxctl theme dark"

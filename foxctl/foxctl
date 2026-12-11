@@ -186,7 +186,10 @@ theme)
           fi
         fi
         for wdir in "$base/desktop/wallpapers" "$base/wallpapers" "$HOME/.local/share/foxos/wallpapers"; do
-          if [ -z "$wall_src" ] && [ -f "$wdir/fox-$mode.svg" ]; then
+          if [ -z "$wall_src" ] && [ -f "$wdir/fox-$mode.png" ]; then
+            wall_src="$wdir/fox-$mode.png"
+            break
+          elif [ -z "$wall_src" ] && [ -f "$wdir/fox-$mode.svg" ]; then
             wall_src="$wdir/fox-$mode.svg"
             break
           fi
@@ -203,9 +206,18 @@ theme)
       [ -n "$lua_src" ] && cp "$lua_src" "$THEME_DIR/theme.lua"
       [ -n "$waybar_src" ] && cp "$waybar_src" "$HOME/.config/waybar/style.css"
       if [ -n "$wall_src" ]; then
+        if [[ "$wall_src" == *.svg ]] && command -v rsvg-convert >/dev/null 2>&1; then
+          mkdir -p "$HOME/.local/share/foxos/wallpapers"
+          rsvg-convert -w 1920 -h 1080 "$wall_src" -o "$HOME/.local/share/foxos/wallpapers/fox-$mode.png" 2>/dev/null \
+            && wall_src="$HOME/.local/share/foxos/wallpapers/fox-$mode.png" || true
+        fi
         cat > "$HOME/.config/hypr/hyprpaper.conf" <<EOF
-preload = $wall_src
-wallpaper = , $wall_src
+splash = false
+wallpaper {
+    monitor =
+    path = $wall_src
+    fit_mode = cover
+}
 EOF
       fi
       # Apps GTK (Store, Centro de Controle) seguem o color-scheme do GNOME
