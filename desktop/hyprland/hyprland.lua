@@ -56,7 +56,8 @@ hl.config({
         enabled = true,
     },
     dwindle = {
-        pseudotile = true,
+        -- pseudotile REMOVIDO no Hyprland 0.55 (nao fazia nada; virou
+        -- estado por janela, ver o atalho SUPER+P abaixo).
         preserve_split = true,
     },
     master = {
@@ -108,6 +109,8 @@ hl.bind(mainMod .. " + C", hl.dsp.window.close())
 hl.bind(mainMod .. " + M", hl.dsp.exec_cmd("~/.config/foxos/minimize.sh"))
 hl.bind(mainMod .. " + SHIFT + M", hl.dsp.workspace.toggle_special("minimized"))
 hl.bind(mainMod .. " + F", hl.dsp.window.fullscreen())
+-- Pseudotile virou estado por janela no Hyprland 0.55+ (dispatcher `pseudo`).
+hl.bind(mainMod .. " + P", hl.dsp.exec_cmd("hyprctl dispatch pseudo"))
 for i = 1, 4 do
     hl.bind(mainMod .. " + " .. i, hl.dsp.focus({ workspace = i }))
 end
