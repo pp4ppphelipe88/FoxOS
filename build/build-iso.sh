@@ -217,8 +217,12 @@ mkdir -p "$CHROOT/etc/calamares/modules" "$CHROOT/etc/calamares/branding/foxos" 
 cp "$ROOT/installer/calamares/settings.conf" "$CHROOT/etc/calamares/settings.conf"
 cp "$ROOT/installer/calamares/branding.desc" "$CHROOT/etc/calamares/branding/foxos/branding.desc"
 cp "$ROOT/installer/calamares/modules/"*.conf "$CHROOT/etc/calamares/modules/"
+cp "$ROOT/installer/foxos-installer.sh" "$CHROOT/usr/local/bin/foxos-installer"
 cp "$ROOT/installer/foxos-installer.desktop" "$CHROOT/usr/share/applications/foxos-installer.desktop"
 cp "$ROOT/installer/foxos-installer.desktop" "$CHROOT/etc/skel/Desktop/" 2>/dev/null || true
+chmod +x "$CHROOT/usr/local/bin/foxos-installer"
+mkdir -p "$CHROOT/etc/skel/.config/nwg-dock-hyprland"
+cp "$ROOT/desktop/dock/dock.json" "$CHROOT/etc/skel/.config/nwg-dock-hyprland/dock.json"
 cp "$ROOT/desktop/launchpad/launchpad.sh" "$CHROOT/etc/skel/.config/foxos/launchpad.sh"
 cp "$ROOT/desktop/scripts/minimize.sh" "$CHROOT/etc/skel/.config/foxos/minimize.sh"
 cp "$ROOT/desktop/scripts/terminal.sh" "$CHROOT/usr/local/bin/foxos-terminal"
@@ -329,6 +333,9 @@ cat > "$CHROOT/home/ubuntu/.bash_profile" <<'PROFILE'
 # start-hyprland e o launcher oficial (evita o aviso "started
 # without start-hyprland").
 export WLR_RENDERER_ALLOW_SOFTWARE=1
+if command -v systemd-detect-virt >/dev/null 2>&1 && systemd-detect-virt -q 2>/dev/null; then
+  export LIBGL_ALWAYS_SOFTWARE=1
+fi
 if [ -z "$WAYLAND_DISPLAY" ] && [ "${XDG_VTNR:-0}" = 1 ]; then
   start-hyprland
 fi

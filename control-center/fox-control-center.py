@@ -100,9 +100,16 @@ class ControlCenter(Adw.Application):
 
     @staticmethod
     def row(group, title, subtitle=""):
-        r = Adw.ActionRow(title=title, subtitle=subtitle)
+        r = Adw.ActionRow(
+            title=GLib.markup_escape_text(str(title), -1),
+            subtitle=GLib.markup_escape_text(str(subtitle), -1) if subtitle else "",
+        )
         group.add(r)
         return r
+
+    @staticmethod
+    def set_sub(row, text):
+        row.set_subtitle(GLib.markup_escape_text(str(text), -1) if text else "")
 
     @staticmethod
     def button(row, label, callback, style=None):
@@ -145,7 +152,7 @@ class ControlCenter(Adw.Application):
 
         def refresh_theme(_rc, _out):
             _, cur = run([FOXCTL, "theme", "status"])
-            row.set_subtitle(first_line(cur.splitlines(), "dark (padrao)"))
+            self.set_sub(row, first_line(cur.splitlines(), "dark (padrao)"))
 
         self.button(
             row, "Claro",
@@ -164,7 +171,7 @@ class ControlCenter(Adw.Application):
 
         def refresh_ui(_rc, _out):
             _, cur = run([FOXCTL, "ui", "status"])
-            ui_row.set_subtitle(first_line(cur.splitlines(), "macos"))
+            self.set_sub(ui_row, first_line(cur.splitlines(), "macos"))
 
         self.button(
             ui_row, "macOS-like",
@@ -223,7 +230,7 @@ class ControlCenter(Adw.Application):
         row = self.row(g, "Rede atual", current_ssid() or "desconectado / sem Wi-Fi")
 
         def refresh_wifi(_rc, _out):
-            row.set_subtitle(current_ssid() or "desconectado / sem Wi-Fi")
+            self.set_sub(row, current_ssid() or "desconectado / sem Wi-Fi")
 
         self.button(row, "Ligar", lambda b: self.run_action(win, ["nmcli", "radio", "wifi", "on"], b, refresh_wifi))
         self.button(row, "Desligar", lambda b: self.run_action(win, ["nmcli", "radio", "wifi", "off"], b, refresh_wifi))
@@ -247,7 +254,7 @@ class ControlCenter(Adw.Application):
         row = self.row(g, "Bluetooth", bt_state())
 
         def refresh_bt(_rc, _out):
-            row.set_subtitle(bt_state())
+            self.set_sub(row, bt_state())
 
         self.button(row, "Ligar", lambda b: self.run_action(win, ["bluetoothctl", "power", "on"], b, refresh_bt))
         self.button(row, "Desligar", lambda b: self.run_action(win, ["bluetoothctl", "power", "off"], b, refresh_bt))

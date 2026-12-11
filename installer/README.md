@@ -47,7 +47,7 @@ qemu-system-x86_64 -enable-kvm -m 8192 -smp 4 -cdrom out/foxos-0.2-amd64.iso \
 # (crie o disco antes: qemu-img create -f qcow2 /tmp/foxos-test.qcow2 60G)
 ```
 
-1. Boot na ISO live, abra **Instalar FoxOS** (área de trabalho).
+1. Boot na ISO live, abra **Instalar FoxOS** (ou rode `foxos-installer -d` no terminal).
 2. Teste o particionamento automático num disco vazio **e** o manual com o
    layout da tabela acima (EFI + `/` + swap + `/home`).
 3. Complete a instalação, reinicie, e confira: boot pelo GRUB, login no

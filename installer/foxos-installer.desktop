@@ -2,7 +2,7 @@
 Type=Application
 Name=Instalar FoxOS
 Comment=Instalar o FoxOS neste computador (Calamares)
-Exec=sudo -E calamares -d
+Exec=foxos-installer -d
 Icon=foxos
 Terminal=false
 Categories=System;

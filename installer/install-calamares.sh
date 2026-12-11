@@ -11,7 +11,7 @@ CAL_DIR="/etc/calamares"
 
 echo "== instalando calamares =="
 apt-get update
-apt-get install -y calamares
+apt-get install -y calamares qtwayland5 xwayland x11-xserver-utils
 
 echo "== copiando config FoxOS para $CAL_DIR =="
 mkdir -p "$CAL_DIR/modules" "$CAL_DIR/branding/foxos"
@@ -37,7 +37,8 @@ PY
 
 echo "== atalho na area de trabalho =="
 mkdir -p /usr/share/applications /etc/skel/Desktop
+install -m 0755 "$ROOT/installer/foxos-installer.sh" /usr/local/bin/foxos-installer
 cp "$ROOT/installer/foxos-installer.desktop" /usr/share/applications/foxos-installer.desktop
 cp "$ROOT/installer/foxos-installer.desktop" /etc/skel/Desktop/ 2>/dev/null || true
 
-echo "OK. Teste com: sudo calamares -d"
+echo "OK. Teste com: foxos-installer -d"

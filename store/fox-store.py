@@ -129,7 +129,10 @@ class FoxStoreApp(Adw.Application):
         )
 
     def app_row(self, app):
-        row = Adw.ActionRow(title=app["name"], subtitle=app["description"])
+        row = Adw.ActionRow(
+            title=GLib.markup_escape_text(app["name"], -1),
+            subtitle=GLib.markup_escape_text(app["description"], -1),
+        )
         installed = self.installed_via(app)
         busy = app["id"] in self.busy_ids
         if busy:

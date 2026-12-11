@@ -51,12 +51,15 @@ software-properties-common gnupg
 waybar
 libgtk-layer-shell0
 fonts-font-awesome
+fonts-noto-color-emoji
+adwaita-icon-theme
 librsvg2-bin
 wofi
 sway-notification-center
 kitty
 foot
 libgl1 libgl1-mesa-dri libegl-mesa0
+xwayland x11-xserver-utils
 brightnessctl
 policykit-1-gnome
 # Hyprland + ecossistema: NAO estao aqui — vao em build/packages-ppa.txt
@@ -91,8 +94,9 @@ pciutils usbutils curl git vim zstd
 sudo
 # Live (main/universe) — sem lupin-casper (removido do arquivo)
 casper
-# Instalador grafico (v0.2, universe)
+# Instalador grafico (v0.2, universe) + Qt5 Wayland/XWayland
 calamares
+qtwayland5
 # Energia (main) — power-profiles-daemon e o que o foxctl fan usa
 power-profiles-daemon
 # Fox Store / Centro de Controle / OTA (v0.3, universe)
