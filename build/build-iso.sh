@@ -290,8 +290,19 @@ echo "[3/5] live: usuario ubuntu + autologin tty1 + Hyprland ..."
 # WLR_RENDERER_ALLOW_SOFTWARE=1: permite o fallback para render por
 # software (llvmpipe) em VM sem GPU (VirtualBox); com GPU real o
 # Hyprland continua usando o renderer de hardware.
-chroot "$CHROOT" id -u ubuntu >/dev/null 2>&1 \
-  || chroot "$CHROOT" useradd -m -s /bin/bash -G sudo,audio,video,plugdev,netdev ubuntu
+LIVE_GROUPS=""
+for g in sudo audio video plugdev netdev; do
+  if chroot "$CHROOT" getent group "$g" >/dev/null 2>&1; then
+    LIVE_GROUPS="${LIVE_GROUPS:+$LIVE_GROUPS,}$g"
+  fi
+done
+if ! chroot "$CHROOT" id -u ubuntu >/dev/null 2>&1; then
+  if [ -n "$LIVE_GROUPS" ]; then
+    chroot "$CHROOT" useradd -m -s /bin/bash -G "$LIVE_GROUPS" ubuntu
+  else
+    chroot "$CHROOT" useradd -m -s /bin/bash ubuntu
+  fi
+fi
 chroot "$CHROOT" passwd -d ubuntu
 cp -r "$CHROOT/etc/skel/." "$CHROOT/home/ubuntu/"
 mkdir -p "$CHROOT/etc/systemd/system/getty@tty1.service.d"
@@ -310,7 +321,7 @@ if [ -z "$WAYLAND_DISPLAY" ] && [ "${XDG_VTNR:-0}" = 1 ]; then
   start-hyprland
 fi
 PROFILE
-chown -R ubuntu:ubuntu "$CHROOT/home/ubuntu"
+chroot "$CHROOT" chown -R ubuntu:ubuntu /home/ubuntu
 echo 'foxos' > "$CHROOT/etc/hostname"
 
 rm -f "$CHROOT/tmp/packages.txt" "$CHROOT/tmp/packages-nvidia.txt" "$CHROOT/tmp/packages-ppa.txt"
