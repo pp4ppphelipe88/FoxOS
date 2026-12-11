@@ -641,6 +641,58 @@ O rebuild com o fix ainda não rodou: é preciso re-disparar o
 workflow com uma tag nova (`v0.4.2` — a `v0.4.1` já aponta para o
 commit anterior) e bootar de novo.
 
+## Falha 2026-12-11 (9): Hyprland sobe mas a config tem erro — `unknown config key 'dwindle.pseudotile'` (corrigida, aguardando rebuild)
+
+### O que aconteceu
+
+Pedro logou como `ubuntu` na ISO atual e rodou `Hyprland` na mão:
+o desktop SUBIU (Waybar visível no topo), mas com o banner:
+
+```
+Your config has errors:
+/home/ubuntu/.config/hypr/hyprland.lua:23: unknown config key 'dwindle.pseudotile'
+```
+
+O erro é não-fatal (o resto da config carrega), mas indica config
+morta. Dois avisos junto, também não-fatais: "does not have
+hyprland-guiutils installed" e "started without start-hyprland".
+
+### Causa raiz (confirmada no changelog do Hyprland 0.55)
+
+O Hyprland **0.55 removeu a opção global `dwindle:pseudotile`**
+("wasn't doing anything", v0.55.0). Pseudotile virou estado por
+janela, via dispatcher `pseudo`. O `hyprland.lua` do FoxOS (e o
+`.conf` legado) ainda traziam `pseudotile = true`, herdado da config
+pré-0.55. Nenhuma outra chave morta do 0.55 estava na config
+(`misc:vfr`, `render:cm_fs_passthrough`, `togglesplit` como
+dispatcher — ausentes; `decoration:shadow` já está no formato novo).
+
+### O que foi corrigido
+
+- `desktop/hyprland/hyprland.lua`: removido `pseudotile = true`
+  do bloco `dwindle` (só `preserve_split` fica); adicionado atalho
+  `SUPER+P` → `hyprctl dispatch pseudo` (pseudotile por janela).
+- `desktop/hyprland/hyprland.conf` (legado): mesma remoção.
+- `build/packages-ppa.txt`: adicionado `hyprland-guiutils`
+  (0.2.1-1ppa3 no PPA cppiber, verificado na lista do Launchpad
+  em 2026-12-11).
+- `build/build-iso.sh`: o `.bash_profile` do live agora chama
+  `start-hyprland` (launcher oficial) em vez de `Hyprland` direto.
+
+### Correção imediata (na ISO atual, sem rebuild)
+
+No terminal do live (SUPER+Q abre o kitty):
+
+```bash
+sed -i '/pseudotile/d' ~/.config/hypr/hyprland.lua && hyprctl reload
+```
+
+### O que ainda NÃO foi testado
+
+O rebuild com essas correções ainda não rodou (tag `v0.4.2`).
+Também não confirmado: se o dock `nwg-dock-hyprland` subiu (não
+aparece na foto) e o comportamento no LOQ real.
+
 ## A versão `v0.0.1b` do log
 
 O log mostrava `== FoxOS build v0.0.1b ==` com o `VERSION` do repo em
