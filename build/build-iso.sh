@@ -256,6 +256,40 @@ else
   echo "AVISO: 'go' nao encontrado no host — ISO sem o dock nwg-dock-hyprland."
   echo "Instale golang-go e rode o build de novo, ou instale o dock depois (ver desktop/dock/README.md)."
 fi
+echo "[3/5] live: usuario ubuntu + autologin tty1 + Hyprland ..."
+# FALHA 2026-12-11: a ISO bootava, o casper achava /casper e o boot
+# chegava ao fim, mas parava no prompt "ubuntu login:" do tty1, sem
+# desktop nenhum. Causa: nunca houve gerenciador de login
+# (greetd/sddm/lightdm/gdm) nem autologin no build — o Hyprland so
+# existia como binario + config, nada o iniciava.
+# Correcao (sem DM, para nao puxar um stack grafico inteiro so para
+# o live): usuario live `ubuntu` criado ja no chroot (o casper tambem
+# o criaria no boot, mas assim a home ja nasce com a config do
+# FoxOS), autologin no tty1 via getty e Hyprland subindo do
+# .bash_profile quando o login e no tty1 (sem `exec`: se o Hyprland
+# cair, o usuario fica no shell e pode ver o erro / rodar de novo).
+# O instalador Calamares so roda com sessao grafica — sem isso ele
+# nunca apareceria.
+# WLR_RENDERER_ALLOW_SOFTWARE=1: permite o fallback para render por
+# software (llvmpipe) em VM sem GPU (VirtualBox); com GPU real o
+# Hyprland continua usando o renderer de hardware.
+chroot "$CHROOT" useradd -m -s /bin/bash -G sudo,audio,video,plugdev,netdev ubuntu
+chroot "$CHROOT" passwd -d ubuntu
+cp -r "$CHROOT/etc/skel/." "$CHROOT/home/ubuntu/"
+mkdir -p "$CHROOT/etc/systemd/system/getty@tty1.service.d"
+cat > "$CHROOT/etc/systemd/system/getty@tty1.service.d/autologin.conf" <<'AUTOLOGIN'
+[Service]
+ExecStart=
+ExecStart=-/sbin/agetty --autologin ubuntu --noclear %I $TERM
+AUTOLOGIN
+cat > "$CHROOT/home/ubuntu/.bash_profile" <<'PROFILE'
+# FoxOS live: sobe o Hyprland ao logar no tty1.
+export WLR_RENDERER_ALLOW_SOFTWARE=1
+if [ -z "$WAYLAND_DISPLAY" ] && [ "${XDG_VTNR:-0}" = 1 ]; then
+  Hyprland
+fi
+PROFILE
+chown -R ubuntu:ubuntu "$CHROOT/home/ubuntu"
 echo 'foxos' > "$CHROOT/etc/hostname"
 
 echo "[4/5] squashfs ..."
