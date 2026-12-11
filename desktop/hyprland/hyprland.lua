@@ -122,8 +122,8 @@ hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 8, bezier = "g
 
 -- Atalhos estilo macOS (SUPER = Cmd)
 local mainMod = "SUPER"
-hl.bind(mainMod .. " + Q", hl.dsp.exec_cmd("kitty"))
-hl.bind("CTRL + ALT + T", hl.dsp.exec_cmd("kitty"))
+hl.bind(mainMod .. " + Q", hl.dsp.exec_cmd("foxos-terminal"))
+hl.bind("CTRL + ALT + T", hl.dsp.exec_cmd("foxos-terminal"))
 hl.bind(mainMod .. " + space", hl.dsp.exec_cmd("wofi --show drun"))
 hl.bind(mainMod .. " + L", hl.dsp.exec_cmd("~/.config/foxos/launchpad.sh"))
 hl.bind(mainMod .. " + TAB", hl.dsp.focus({ workspace = "m+1" }))

@@ -221,7 +221,8 @@ cp "$ROOT/installer/foxos-installer.desktop" "$CHROOT/usr/share/applications/fox
 cp "$ROOT/installer/foxos-installer.desktop" "$CHROOT/etc/skel/Desktop/" 2>/dev/null || true
 cp "$ROOT/desktop/launchpad/launchpad.sh" "$CHROOT/etc/skel/.config/foxos/launchpad.sh"
 cp "$ROOT/desktop/scripts/minimize.sh" "$CHROOT/etc/skel/.config/foxos/minimize.sh"
-chmod +x "$CHROOT/etc/skel/.config/foxos/launchpad.sh" "$CHROOT/etc/skel/.config/foxos/minimize.sh"
+cp "$ROOT/desktop/scripts/terminal.sh" "$CHROOT/usr/local/bin/foxos-terminal"
+chmod +x "$CHROOT/etc/skel/.config/foxos/launchpad.sh" "$CHROOT/etc/skel/.config/foxos/minimize.sh" "$CHROOT/usr/local/bin/foxos-terminal"
 # Temas + benchmarks + hyprglass (v0.4)
 mkdir -p "$CHROOT/usr/share/foxos/desktop/themes" "$CHROOT/usr/share/foxos/desktop/waybar" "$CHROOT/usr/share/foxos/desktop/scripts" "$CHROOT/usr/share/foxos/wallpapers" "$CHROOT/usr/share/foxos/desktop/hyprglass"
 cp "$ROOT/desktop/themes/theme-dark.conf" "$ROOT/desktop/themes/theme-light.conf" "$ROOT/desktop/themes/theme-dark.lua" "$ROOT/desktop/themes/theme-light.lua" "$CHROOT/usr/share/foxos/desktop/themes/"

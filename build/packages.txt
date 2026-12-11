@@ -55,6 +55,8 @@ librsvg2-bin
 wofi
 sway-notification-center
 kitty
+foot
+libgl1 libgl1-mesa-dri libegl-mesa0
 brightnessctl
 policykit-1-gnome
 # Hyprland + ecossistema: NAO estao aqui — vao em build/packages-ppa.txt

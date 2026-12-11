@@ -13,7 +13,7 @@
   },
   "custom/terminal": {
     "format": ">_ Terminal",
-    "on-click": "kitty",
+    "on-click": "foxos-terminal",
     "tooltip": false
   },
   "clock": {

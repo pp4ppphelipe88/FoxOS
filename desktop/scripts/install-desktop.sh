@@ -13,8 +13,8 @@ sudo add-apt-repository -y ppa:cppiber/hyprland
 sudo apt-get update
 sudo apt-get install -y hyprland hyprlock hypridle hyprpaper \
   hyprpolkitagent xdg-desktop-portal-hyprland \
-  waybar wofi sway-notification-center kitty brightnessctl upower policykit-1-gnome \
-  fonts-font-awesome librsvg2-bin
+  waybar wofi sway-notification-center kitty foot brightnessctl upower policykit-1-gnome \
+  fonts-font-awesome librsvg2-bin libgl1 libgl1-mesa-dri libegl-mesa0
 # Dock (opcional): compila do fonte no host se o Go existir.
 if command -v go >/dev/null 2>&1; then
   if ! command -v nwg-dock-hyprland >/dev/null 2>&1; then
@@ -42,7 +42,9 @@ cp desktop/waybar/config.json ~/.config/waybar/config.jsonc
 cp desktop/waybar/style.css ~/.config/waybar/style.css
 cp desktop/launchpad/launchpad.sh ~/.config/foxos/launchpad.sh
 cp desktop/scripts/minimize.sh ~/.config/foxos/minimize.sh
-chmod +x ~/.config/foxos/launchpad.sh ~/.config/foxos/minimize.sh
+cp desktop/scripts/terminal.sh ~/.config/foxos/terminal.sh
+chmod +x ~/.config/foxos/launchpad.sh ~/.config/foxos/minimize.sh ~/.config/foxos/terminal.sh
+sudo install -m 0755 desktop/scripts/terminal.sh /usr/local/bin/foxos-terminal 2>/dev/null || true
 # Temas claro/escuro + papeis de parede (v0.4) — padrao: escuro
 cp desktop/themes/theme-dark.conf desktop/themes/theme-light.conf desktop/themes/theme-dark.lua desktop/themes/theme-light.lua ~/.config/foxos/themes/
 cp desktop/themes/theme-dark.conf ~/.config/foxos/theme.conf
