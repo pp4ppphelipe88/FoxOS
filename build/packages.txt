@@ -81,6 +81,9 @@ lm-sensors
 # (cai para "sem gerenciador de energia detectado" so se o
 # power-profiles-daemon tambem estiver ausente — ele esta na lista).
 pciutils usbutils curl git vim zstd
+# Live: sudo para o usuario live `ubuntu` (autologin tty1 + Hyprland,
+# passo [3/5] do build-iso.sh) — sem ele o useradd -G sudo falha.
+sudo
 # Live (main/universe) — sem lupin-casper (removido do arquivo)
 casper
 # Instalador grafico (v0.2, universe)
